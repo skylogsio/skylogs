@@ -10,6 +10,7 @@ import type { AlertRuleStatus, IAlertRule, IElasticAlertHistory } from "@/@types
 import { getAlertRuleHistory } from "@/api/alertRule";
 import AlertRuleStatusIndicator from "@/components/AlertRule/AlertRuleStatusIndicator";
 import EmptyList from "@/components/EmptyList";
+import NotifyStateCell from "@/components/AlertRule/History/NotifyStateCell";
 import DataTable from "@/components/Table/DataTable";
 
 function getStateStatus(state: number): { status: AlertRuleStatus; statusTitle: string } {
@@ -77,7 +78,17 @@ export default function ElasticAlertHistory({ alertId }: { alertId: IAlertRule["
               );
             }
           },
-          { header: "Date", accessorKey: "updatedAt" }
+          { header: "Date", accessorKey: "updatedAt" },
+          {
+            header: "Notify State",
+            cell: ({ row }) => (
+              <NotifyStateCell
+                alertRuleId={alertId}
+                historyId={row.original.id}
+                deliveryCounts={row.original.deliveryCounts}
+              />
+            )
+          }
         ]}
       />
       <Stack

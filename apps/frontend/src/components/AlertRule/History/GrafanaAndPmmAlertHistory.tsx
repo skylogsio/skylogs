@@ -8,6 +8,7 @@ import type { IAlertRule, IGrafanaAndPmmAlertHistory } from "@/@types/alertRule"
 import { getAlertRuleHistory } from "@/api/alertRule";
 import AlertRuleStatusIndicator from "@/components/AlertRule/AlertRuleStatusIndicator";
 import HistoryDetailsModal from "@/components/AlertRule/History/HistoryDetailsModal";
+import NotifyStateCell from "@/components/AlertRule/History/NotifyStateCell";
 import DataTable from "@/components/Table/DataTable";
 
 export default function GrafanaAndPmmAlertHistory({ alertId }: { alertId: IAlertRule["id"] }) {
@@ -58,7 +59,17 @@ export default function GrafanaAndPmmAlertHistory({ alertId }: { alertId: IAlert
             },
             { header: "Date", accessorKey: "createdAt" },
             {
-              header: "More Details",
+              header: "Notify State",
+              cell: ({ row }) => (
+                <NotifyStateCell
+                  alertRuleId={alertId}
+                  historyId={row.original.id}
+                  deliveryCounts={row.original.deliveryCounts}
+                />
+              )
+            },
+            {
+              header: "More Info",
               cell: ({ row }) => (
                 <IconButton onClick={() => setDetails(row.original)}>
                   <HiInformationCircle color="var(--mui-palette-primary-light)" />

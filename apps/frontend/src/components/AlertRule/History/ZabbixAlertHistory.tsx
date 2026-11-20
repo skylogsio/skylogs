@@ -7,6 +7,7 @@ import { HiChevronDoubleDown, HiInformationCircle } from "react-icons/hi";
 import type { IAlertRule, IZabbixAlertHistory } from "@/@types/alertRule";
 import { getAlertRuleHistory } from "@/api/alertRule";
 import AlertRuleStatusIndicator from "@/components/AlertRule/AlertRuleStatusIndicator";
+import NotifyStateCell from "@/components/AlertRule/History/NotifyStateCell";
 import ModalContainer from "@/components/Modal";
 import DataTable from "@/components/Table/DataTable";
 
@@ -58,7 +59,17 @@ export default function ZabbixAlertHistory({ alertId }: { alertId: IAlertRule["i
             },
             { header: "Date", accessorKey: "createdAt" },
             {
-              header: "More Details",
+              header: "Notify State",
+              cell: ({ row }) => (
+                <NotifyStateCell
+                  alertRuleId={alertId}
+                  historyId={row.original.id}
+                  deliveryCounts={row.original.deliveryCounts}
+                />
+              )
+            },
+            {
+              header: "More Info",
               cell: ({ row }) => (
                 <IconButton onClick={() => setDetails(row.original.alert_message)}>
                   <HiInformationCircle color="var(--mui-palette-primary-light)" />

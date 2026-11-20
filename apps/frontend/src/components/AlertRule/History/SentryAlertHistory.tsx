@@ -14,6 +14,7 @@ import { HiChevronDoubleDown, HiInformationCircle, HiOutlineLink } from "react-i
 
 import type { IAlertRule, ISentryAlertHistory } from "@/@types/alertRule";
 import { getAlertRuleHistory } from "@/api/alertRule";
+import NotifyStateCell from "@/components/AlertRule/History/NotifyStateCell";
 import DataTable from "@/components/Table/DataTable";
 
 import SentryAlertHistoryDetail from "./SentryAlertHistoryDetail";
@@ -148,7 +149,17 @@ export default function SentryAlertHistory({ alertId }: { alertId: IAlertRule["i
               )
             },
             {
-              header: "More Details",
+              header: "Notify State",
+              cell: ({ row }) => (
+                <NotifyStateCell
+                  alertRuleId={alertId}
+                  historyId={row.original.id}
+                  deliveryCounts={row.original.deliveryCounts}
+                />
+              )
+            },
+            {
+              header: "More Info",
               cell: ({ row }) => (
                 <Stack
                   sx={{

@@ -5,7 +5,8 @@ import type {
   IAlertRuleCreateData,
   IAlertRuleEndpoints,
   IAlertRuleAccess,
-  IZabbixCreateData
+  IZabbixCreateData,
+  IAlertRuleHistoryFailuresResponse
 } from "@/@types/alertRule";
 import type { IEndpoint } from "@/@types/endpoint";
 import type {
@@ -297,6 +298,20 @@ export async function getAlertRuleHistory<T>(
   try {
     const response = await axios.get(
       `${ALERT_RULE_URL}/history/${alertRuleId}?perPage=10&page=${page}`
+    );
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+}
+
+export async function getAlertRuleHistoryFailures(
+  alertRuleId: IAlertRule["id"],
+  historyId: string
+): Promise<ServerResponse<IAlertRuleHistoryFailuresResponse>> {
+  try {
+    const response = await axios.get<ServerResponse<IAlertRuleHistoryFailuresResponse>>(
+      `${ALERT_RULE_URL}/history/${alertRuleId}/failures/${historyId}`
     );
     return response.data;
   } catch (error) {
