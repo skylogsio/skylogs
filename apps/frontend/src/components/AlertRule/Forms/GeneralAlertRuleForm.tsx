@@ -11,7 +11,7 @@ import {
   ToggleButton,
   Typography
 } from "@mui/material";
-import { useMutation, useQueries } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { HiPlus } from "react-icons/hi";
 import { toast } from "react-toastify";
@@ -22,6 +22,7 @@ import type { CreateUpdateModal } from "@/@types/global";
 import {
   createAlertRule,
   getAlertRuleDataSourcesByAlertType,
+  getAlertRuleLabels,
   getDataSourceAlertName,
   updateAlertRule
 } from "@/api/alertRule";
@@ -159,13 +160,22 @@ export default function GeneralAlertRuleForm({
     queries: [
       {
         queryKey: ["all-alert-rule-names", type],
-        queryFn: () => getDataSourceAlertName(type)
+        queryFn: () => getDataSourceAlertName(type),
+        staleTime: 5 * 60 * 1000
       },
       {
         queryKey: ["alert-rule-data-source", type],
-        queryFn: () => getAlertRuleDataSourcesByAlertType(type)
+        queryFn: () => getAlertRuleDataSourcesByAlertType(type),
+        staleTime: 5 * 60 * 1000
       }
     ]
+  });
+
+  useQuery({
+    queryKey: ["prometheus-label"],
+    queryFn: () => getAlertRuleLabels(),
+    staleTime: (query) =>
+      Array.isArray(query.state.data) && query.state.data.length > 0 ? 5 * 60 * 1000 : 0
   });
 
   const { mutate: createPrometheusMutation, isPending: isCreating } = useMutation({

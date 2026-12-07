@@ -234,7 +234,7 @@ export async function getAlertRuleTags(): Promise<string[]> {
 
 export async function getAlertRuleLabels(): Promise<string[]> {
   try {
-    const response = await axios.get<string[]>("prometheus/labels");
+    const response = await axios.get<string[]>(`${ALERT_RULE_CREATE_DATA_URL}/labels`);
     return response.data;
   } catch (error) {
     throw error;
@@ -244,7 +244,7 @@ export async function getAlertRuleLabels(): Promise<string[]> {
 export async function getAlertRuleLabelValues(label: string): Promise<string[]> {
   try {
     const response = await axios.get<string[]>(
-      `prometheus/label-values/${encodeURIComponent(label)}`
+      `${ALERT_RULE_CREATE_DATA_URL}/label-values/${encodeURIComponent(label)}`
     );
     return response.data;
   } catch (error) {

@@ -3,12 +3,12 @@ import type { QueryAstNode } from "@/@types/alertRule";
 export const SPECIAL_KEYS = ["data-source", "data-source-alert-name", "alertname"] as const;
 
 type LexToken =
-  | { type: "LPAREN"; pos: number }
-  | { type: "RPAREN"; pos: number }
-  | { type: "AND"; pos: number }
-  | { type: "OR"; pos: number }
-  | { type: "NOT"; pos: number }
-  | { type: "TERM"; key: string; value: string; pos: number };
+  | { type: "LPAREN"; pos: number; end: number }
+  | { type: "RPAREN"; pos: number; end: number }
+  | { type: "AND"; pos: number; end: number }
+  | { type: "OR"; pos: number; end: number }
+  | { type: "NOT"; pos: number; end: number }
+  | { type: "TERM"; key: string; value: string; pos: number; end: number };
 
 type ParsedExpr =
   | { kind: "TERM"; key: string; value: string }
@@ -16,12 +16,19 @@ type ParsedExpr =
   | { kind: "AND"; left: ParsedExpr; right: ParsedExpr }
   | { kind: "OR"; left: ParsedExpr; right: ParsedExpr };
 
-export type ValidationResult = { valid: true } | { valid: false; error: string };
+export type ValidationResult =
+  | { valid: true }
+  | { valid: false; error: string; from?: number; to?: number };
 
 class QueryParseError extends Error {
-  constructor(message: string) {
+  from?: number;
+  to?: number;
+
+  constructor(message: string, from?: number, to?: number) {
     super(message);
     this.name = "QueryParseError";
+    this.from = from;
+    this.to = to;
   }
 }
 
@@ -38,43 +45,51 @@ function tokenize(input: string): LexToken[] {
     }
 
     if (ch === "(") {
-      tokens.push({ type: "LPAREN", pos: i });
+      tokens.push({ type: "LPAREN", pos: i, end: i + 1 });
       i += 1;
       continue;
     }
 
     if (ch === ")") {
-      tokens.push({ type: "RPAREN", pos: i });
+      tokens.push({ type: "RPAREN", pos: i, end: i + 1 });
       i += 1;
       continue;
     }
 
     if (ch === "&") {
       if (input[i + 1] !== "&") {
-        throw new QueryParseError(`Expected "&&" instead of single "&" at position ${i + 1}.`);
+        throw new QueryParseError(
+          `Expected "&&" instead of single "&" at position ${i + 1}.`,
+          i,
+          i + 1
+        );
       }
-      tokens.push({ type: "AND", pos: i });
+      tokens.push({ type: "AND", pos: i, end: i + 2 });
       i += 2;
       continue;
     }
 
     if (ch === "|") {
       if (input[i + 1] !== "|") {
-        throw new QueryParseError(`Expected "||" instead of single "|" at position ${i + 1}.`);
+        throw new QueryParseError(
+          `Expected "||" instead of single "|" at position ${i + 1}.`,
+          i,
+          i + 1
+        );
       }
-      tokens.push({ type: "OR", pos: i });
+      tokens.push({ type: "OR", pos: i, end: i + 2 });
       i += 2;
       continue;
     }
 
     if (ch === "!") {
-      tokens.push({ type: "NOT", pos: i });
+      tokens.push({ type: "NOT", pos: i, end: i + 1 });
       i += 1;
       continue;
     }
 
     if (ch === ":") {
-      throw new QueryParseError(`Expected a key name before ":" at position ${i + 1}.`);
+      throw new QueryParseError(`Expected a key name before ":" at position ${i + 1}.`, i, i + 1);
     }
 
     if (/[a-zA-Z0-9_.-]/.test(ch)) {
@@ -86,7 +101,11 @@ function tokenize(input: string): LexToken[] {
       }
 
       if (i >= input.length || input[i] !== ":") {
-        throw new QueryParseError(`Expected ":" after key "${key}" at position ${start + 1}.`);
+        throw new QueryParseError(
+          `Expected ":" after key "${key}" at position ${start + 1}.`,
+          start,
+          i
+        );
       }
 
       i += 1; // skip ':'
@@ -96,7 +115,7 @@ function tokenize(input: string): LexToken[] {
       }
 
       if (i >= input.length) {
-        throw new QueryParseError(`Expected a value after "${key}:".`);
+        throw new QueryParseError(`Expected a value after "${key}:".`, start, i);
       }
 
       let value = "";
@@ -110,25 +129,32 @@ function tokenize(input: string): LexToken[] {
           i += 1;
         }
         if (i >= input.length || input[i] !== '"') {
-          throw new QueryParseError(`Unclosed quote in "${key}:" value.`);
+          throw new QueryParseError(`Unclosed quote in "${key}:" value.`, start, i);
         }
         i += 1; // skip closing quote
       } else {
-        while (i < input.length && !/[\s()&|!]/.test(input[i])) {
+        while (i < input.length && !/[\s()&|!{}":]/.test(input[i])) {
           value += input[i];
           i += 1;
+        }
+        if (i < input.length && (input[i] === ":" || input[i] === '"')) {
+          throw new QueryParseError(
+            `Unexpected "${input[i]}" in "${key}:" value at position ${i + 1}.`,
+            i,
+            i + 1
+          );
         }
       }
 
       if (!value.trim()) {
-        throw new QueryParseError(`Key "${key}:" requires a non-empty value.`);
+        throw new QueryParseError(`Key "${key}:" requires a non-empty value.`, start, i);
       }
 
-      tokens.push({ type: "TERM", key, value: value.trim(), pos: start });
+      tokens.push({ type: "TERM", key, value: value.trim(), pos: start, end: i });
       continue;
     }
 
-    throw new QueryParseError(`Unexpected character "${ch}" at position ${i + 1}.`);
+    throw new QueryParseError(`Unexpected character "${ch}" at position ${i + 1}.`, i, i + 1);
   }
 
   return tokens;
@@ -167,14 +193,16 @@ function parseTokens(tokens: LexToken[]): ParsedExpr {
   function parseOr(): ParsedExpr {
     let left = parseAnd();
     while (peek()?.type === "OR") {
-      consume();
+      const op = consume();
       const next = peek();
       if (!next) {
-        throw new QueryParseError('Query cannot end with "||".');
+        throw new QueryParseError('Query cannot end with "||".', op.pos, op.end);
       }
       if (next.type === "AND" || next.type === "OR" || next.type === "RPAREN") {
         throw new QueryParseError(
-          `Expected a term or "(" after "||", found ${formatTokenLabel(next)}.`
+          `Expected a term or "(" after "||", found ${formatTokenLabel(next)}.`,
+          next.pos,
+          next.end
         );
       }
       const right = parseAnd();
@@ -186,14 +214,16 @@ function parseTokens(tokens: LexToken[]): ParsedExpr {
   function parseAnd(): ParsedExpr {
     let left = parseUnary();
     while (peek()?.type === "AND") {
-      consume();
+      const op = consume();
       const next = peek();
       if (!next) {
-        throw new QueryParseError('Query cannot end with "&&".');
+        throw new QueryParseError('Query cannot end with "&&".', op.pos, op.end);
       }
       if (next.type === "AND" || next.type === "OR" || next.type === "RPAREN") {
         throw new QueryParseError(
-          `Expected a term or "(" after "&&", found ${formatTokenLabel(next)}.`
+          `Expected a term or "(" after "&&", found ${formatTokenLabel(next)}.`,
+          next.pos,
+          next.end
         );
       }
       const right = parseUnary();
@@ -204,10 +234,14 @@ function parseTokens(tokens: LexToken[]): ParsedExpr {
 
   function parseUnary(): ParsedExpr {
     if (peek()?.type === "NOT") {
-      consume();
+      const op = consume();
       const next = peek();
       if (!next || next.type === "AND" || next.type === "OR" || next.type === "RPAREN") {
-        throw new QueryParseError('Expected a term or "(" after "!".');
+        throw new QueryParseError(
+          'Expected a term or "(" after "!".',
+          next ? next.pos : op.pos,
+          next ? next.end : op.end
+        );
       }
       return { kind: "NOT", right: parseUnary() };
     }
@@ -221,17 +255,18 @@ function parseTokens(tokens: LexToken[]): ParsedExpr {
     }
 
     if (tok.type === "LPAREN") {
-      consume();
-      if (peek()?.type === "RPAREN") {
-        throw new QueryParseError('Empty parentheses "()" are not allowed.');
+      const openTok = consume();
+      const next = peek();
+      if (next?.type === "RPAREN") {
+        throw new QueryParseError('Empty parentheses "()" are not allowed.', openTok.pos, next.end);
       }
-      if (!peek()) {
-        throw new QueryParseError('Unclosed "(" in query.');
+      if (!next) {
+        throw new QueryParseError('Unclosed "(" in query.', openTok.pos, openTok.end);
       }
       const expr = parseOr();
       const closing = peek();
       if (!closing || closing.type !== "RPAREN") {
-        throw new QueryParseError('Unclosed "(" in query.');
+        throw new QueryParseError('Unclosed "(" in query.', openTok.pos, openTok.end);
       }
       consume();
       return expr;
@@ -243,24 +278,30 @@ function parseTokens(tokens: LexToken[]): ParsedExpr {
     }
 
     if (tok.type === "AND" || tok.type === "OR") {
-      throw new QueryParseError(`Unexpected ${formatTokenLabel(tok)} at position ${tok.pos + 1}.`);
+      throw new QueryParseError(
+        `Unexpected ${formatTokenLabel(tok)} at position ${tok.pos + 1}.`,
+        tok.pos,
+        tok.end
+      );
     }
 
     if (tok.type === "RPAREN") {
-      throw new QueryParseError('Unexpected ")" without matching "(".');
+      throw new QueryParseError('Unexpected ")" without matching "(".', tok.pos, tok.end);
     }
 
-    throw new QueryParseError(`Unexpected token ${formatTokenLabel(tok)}.`);
+    throw new QueryParseError(`Unexpected token ${formatTokenLabel(tok)}.`, tok.pos, tok.end);
   }
 
   const expr = parseOr();
   const leftover = peek();
   if (leftover) {
     if (leftover.type === "RPAREN") {
-      throw new QueryParseError('Unexpected ")" without matching "(".');
+      throw new QueryParseError('Unexpected ")" without matching "(".', leftover.pos, leftover.end);
     }
     throw new QueryParseError(
-      `Expected operator "&&" or "||" before ${formatTokenLabel(leftover)}.`
+      `Expected operator "&&" or "||" before ${formatTokenLabel(leftover)}.`,
+      leftover.pos,
+      leftover.end
     );
   }
 
@@ -281,7 +322,12 @@ export function validateTextQuery(input: string): ValidationResult {
     return { valid: true };
   } catch (err) {
     if (err instanceof QueryParseError) {
-      return { valid: false, error: err.message };
+      return {
+        valid: false,
+        error: err.message,
+        from: err.from ?? Math.max(0, input.trimEnd().length - 1),
+        to: err.to ?? input.trimEnd().length
+      };
     }
     return { valid: false, error: "Invalid query syntax." };
   }

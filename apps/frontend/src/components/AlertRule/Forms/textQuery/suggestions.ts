@@ -20,7 +20,6 @@ export function getTriggerContext(text: string, caret: number): TriggerContext |
 
   const before = text.slice(0, caret);
 
-  // Scan backwards to find the start of the current term (stopped by whitespace/operators outside quotes)
   let inQuotes = false;
   let termStart = 0;
 
@@ -30,7 +29,7 @@ export function getTriggerContext(text: string, caret: number): TriggerContext |
       inQuotes = !inQuotes;
       continue;
     }
-    if (!inQuotes && /[\s()&|!]/.test(ch)) {
+    if (!inQuotes && /[\s()&|!{}]/.test(ch)) {
       termStart = i + 1;
       break;
     }
@@ -55,7 +54,6 @@ export function getTriggerContext(text: string, caret: number): TriggerContext |
   const rawFilter = term.slice(colonIdx + 1);
 
   if (!key) {
-    // Bare ":" -> show list of available keys
     return {
       mode: "key",
       start: termStart,
@@ -80,9 +78,12 @@ export function getTriggerContext(text: string, caret: number): TriggerContext |
 }
 
 export function formatValueToken(key: string, value: string): string {
-  const needsQuotes = /[\s()&|!"]/.test(value);
-  const formatted = needsQuotes ? `"${value.replace(/"/g, '\\"')}"` : value;
-  return `${key}:${formatted}`;
+  return `${key}:${formatValueOnly(value)}`;
+}
+
+export function formatValueOnly(value: string): string {
+  const needsQuotes = /[\s()&|!{}"]/.test(value);
+  return needsQuotes ? `"${value.replace(/"/g, '\\"')}"` : value;
 }
 
 export function filterSuggestions<T>(

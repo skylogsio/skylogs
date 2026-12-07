@@ -1,31 +1,29 @@
 "use client";
 
-import {
-  type ChangeEvent,
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  Box,
-  CircularProgress,
-  ClickAwayListener,
-  List,
-  ListItemButton,
-  ListItemText,
-  Paper,
-  Popper,
-  Stack,
-  TextField,
-  Typography
-} from "@mui/material";
-import { useQuery } from "@tanstack/react-query";
+  acceptCompletion,
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  completionStatus,
+  startCompletion
+} from "@codemirror/autocomplete";
+import { bracketMatching } from "@codemirror/language";
+import { type Diagnostic, linter } from "@codemirror/lint";
+import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import {
+  EditorView,
+  keymap,
+  placeholder,
+  showTooltip,
+  type Tooltip,
+  tooltips
+} from "@codemirror/view";
+import { Box, FormControl, FormHelperText, InputLabel, useTheme } from "@mui/material";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   getAlertRuleDataSourcesByAlertType,
@@ -34,13 +32,11 @@ import {
   getDataSourceAlertName
 } from "@/api/alertRule";
 import type { DataSourceType } from "@/features/DataSource/dataSource.utils";
+import { useCurrentTheme } from "@/hooks";
 
-import {
-  filterSuggestions,
-  formatValueToken,
-  getTriggerContext,
-  type TriggerContext
-} from "./suggestions";
+import { createTextQueryTheme, textQueryLanguage } from "./cmLanguage";
+import { validateTextQuery } from "./parser";
+import { formatValueOnly, getTriggerContext } from "./suggestions";
 
 export interface TextQueryEditorProps {
   value: string;
@@ -51,10 +47,64 @@ export interface TextQueryEditorProps {
   alertId?: string;
 }
 
-interface SuggestionOption {
-  id: string;
-  label: string;
-  kind: "key" | "value";
+const QUERY_PLACEHOLDER = "alertname:HighRequestLatency && ( severity:critical || ! job:api )";
+
+type StatusTooltipPayload =
+  | { kind: "loading"; pos: number }
+  | { kind: "error"; pos: number; message: string }
+  | { kind: "empty"; pos: number; message: string }
+  | null;
+
+const setStatusTooltip = StateEffect.define<StatusTooltipPayload>();
+
+const statusTooltipField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setStatusTooltip)) {
+        const payload = effect.value;
+        if (!payload) {
+          return null;
+        }
+        const safePos = Math.max(0, Math.min(payload.pos, tr.state.doc.length));
+        return {
+          pos: safePos,
+          above: false,
+          create: () => {
+            const dom = document.createElement("div");
+            if (payload.kind === "loading") {
+              dom.className = "cm-loading-tooltip";
+              const spinner = document.createElement("span");
+              spinner.className = "cm-loading-spinner";
+              const text = document.createElement("span");
+              text.textContent = "Loading suggestions...";
+              dom.appendChild(spinner);
+              dom.appendChild(text);
+            } else if (payload.kind === "error") {
+              dom.className = "cm-error-tooltip";
+              dom.textContent = payload.message;
+            } else {
+              dom.className = "cm-empty-tooltip";
+              dom.textContent = payload.message;
+            }
+            return { dom };
+          }
+        };
+      }
+    }
+    if (value && tr.docChanged) {
+      return { ...value, pos: tr.changes.mapPos(value.pos) };
+    }
+    return value;
+  },
+  provide: (field) => showTooltip.from(field)
+});
+
+const NON_EMPTY_STALE_TIME = (query: { state: { data: unknown } }) =>
+  Array.isArray(query.state.data) && query.state.data.length > 0 ? 5 * 60 * 1000 : 0;
+
+function hasNonEmptyData(data: unknown): boolean {
+  return Array.isArray(data) && data.length > 0;
 }
 
 export default function TextQueryEditor({
@@ -64,434 +114,387 @@ export default function TextQueryEditor({
   helperText,
   type
 }: TextQueryEditorProps) {
-  const listboxId = useId();
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const mirrorRef = useRef<HTMLDivElement | null>(null);
-  const caretAnchorRef = useRef<HTMLSpanElement | null>(null);
-  const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const muiTheme = useTheme();
+  const { resolvedMode } = useCurrentTheme();
+  const queryClient = useQueryClient();
 
-  const [caret, setCaret] = useState<number>(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const themeCompartmentRef = useRef(new Compartment());
+
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const typeRef = useRef(type);
+  typeRef.current = type;
+
   const [isFocused, setIsFocused] = useState(false);
-  const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
-  const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
 
-  const trigger: TriggerContext | null = useMemo(() => {
-    if (!isFocused) {
-      return null;
-    }
-    return getTriggerContext(value, caret);
-  }, [isFocused, value, caret]);
-
-  const triggerKey = trigger
-    ? `${trigger.mode}:${trigger.start}:${trigger.mode === "value" ? trigger.key : ""}:${trigger.filter}`
-    : null;
-
-  const isOpen = Boolean(trigger && triggerKey !== dismissedTriggerKey);
-  const activeKey = trigger?.mode === "value" ? trigger.key : null;
-
-  const isDataSourceKey =
-    activeKey === "data-source" ||
-    activeKey === "prometheus_instance" ||
-    activeKey === "grafana_instance";
-  const isAlertNameKey = activeKey === "data-source-alert-name" || activeKey === "alertname";
-  const isLabelValueKey = Boolean(activeKey && !isDataSourceKey && !isAlertNameKey);
-
-  const {
-    data: dataSourceList,
-    isLoading: isLoadingDataSources,
-    isError: isErrorDataSources
-  } = useQuery({
-    queryKey: ["alert-rule-data-source", type],
-    queryFn: () => getAlertRuleDataSourcesByAlertType(type),
-    enabled: isOpen && isDataSourceKey
-  });
-
-  const {
-    data: alertRuleNameList,
-    isLoading: isLoadingAlertNames,
-    isError: isErrorAlertNames
-  } = useQuery({
-    queryKey: ["all-alert-rule-names", type],
-    queryFn: () => getDataSourceAlertName(type),
-    enabled: isOpen && isAlertNameKey
-  });
-
-  const {
-    data: prometheusLabels,
-    isLoading: isLoadingLabels,
-    isError: isErrorLabels
-  } = useQuery({
+  useQuery({
     queryKey: ["prometheus-label"],
     queryFn: () => getAlertRuleLabels(),
-    enabled: isOpen && trigger?.mode === "key",
-    retry: 1,
-    staleTime: 5 * 60 * 1000
+    staleTime: NON_EMPTY_STALE_TIME,
+    retry: 1
   });
 
-  const {
-    data: prometheusLabelValues,
-    isLoading: isLoadingLabelValues,
-    isError: isErrorLabelValues
-  } = useQuery({
-    queryKey: ["prometheus-label-value", activeKey],
-    queryFn: () => getAlertRuleLabelValues(activeKey as string),
-    enabled: isOpen && isLabelValueKey,
-    retry: 1,
-    staleTime: 5 * 60 * 1000
-  });
+  const completionSource = useMemo(() => {
+    return async (context: CompletionContext): Promise<CompletionResult | null> => {
+      const text = context.state.doc.toString();
+      const trigger = getTriggerContext(text, context.pos);
 
-  const { options, isLoading, isError, emptyMessage } = useMemo((): {
-    options: SuggestionOption[];
-    isLoading: boolean;
-    isError: boolean;
-    emptyMessage: string;
-  } => {
-    if (!trigger) {
-      return { options: [], isLoading: false, isError: false, emptyMessage: "" };
-    }
-
-    if (trigger.mode === "key") {
-      const filtered = filterSuggestions(
-        prometheusLabels ?? [],
-        trigger.filter,
-        (k) => k,
-        "includes"
-      );
-      return {
-        options: filtered.map((keyName) => ({
-          id: `key-${keyName}`,
-          label: keyName,
-          kind: "key"
-        })),
-        isLoading: isLoadingLabels,
-        isError: isErrorLabels,
-        emptyMessage: "No matching keys."
-      };
-    }
-
-    if (isDataSourceKey) {
-      const filtered = filterSuggestions(dataSourceList ?? [], trigger.filter, (ds) => ds.name);
-      return {
-        options: filtered.map((ds) => ({
-          id: `ds-${ds.id}`,
-          label: ds.name,
-          kind: "value"
-        })),
-        isLoading: isLoadingDataSources,
-        isError: isErrorDataSources,
-        emptyMessage: "No data sources found."
-      };
-    }
-
-    if (isAlertNameKey) {
-      const filtered = filterSuggestions(alertRuleNameList ?? [], trigger.filter, (name) => name);
-      return {
-        options: filtered.map((name) => ({
-          id: `alert-${name}`,
-          label: name,
-          kind: "value"
-        })),
-        isLoading: isLoadingAlertNames,
-        isError: isErrorAlertNames,
-        emptyMessage:
-          type !== "prometheus"
-            ? "No matching alert names. Continue typing to use a custom name."
-            : "No alert names found."
-      };
-    }
-
-    const filtered = filterSuggestions(prometheusLabelValues ?? [], trigger.filter, (val) => val);
-    return {
-      options: filtered.map((val) => ({
-        id: `val-${val}`,
-        label: val,
-        kind: "value"
-      })),
-      isLoading: isLoadingLabelValues,
-      isError: isErrorLabelValues,
-      emptyMessage: `No values found for "${trigger.key}".`
-    };
-  }, [
-    trigger,
-    prometheusLabels,
-    isLoadingLabels,
-    isErrorLabels,
-    isDataSourceKey,
-    dataSourceList,
-    isLoadingDataSources,
-    isErrorDataSources,
-    isAlertNameKey,
-    alertRuleNameList,
-    isLoadingAlertNames,
-    isErrorAlertNames,
-    type,
-    prometheusLabelValues,
-    isLoadingLabelValues,
-    isErrorLabelValues
-  ]);
-
-  useEffect(() => {
-    setHighlightedIndex(0);
-  }, [triggerKey, options.length]);
-
-  useEffect(() => {
-    const activeEl = optionRefs.current[highlightedIndex];
-    if (activeEl) {
-      activeEl.scrollIntoView({ block: "nearest" });
-    }
-  }, [highlightedIndex]);
-
-  const syncMirrorLayout = useCallback(() => {
-    const textarea = inputRef.current;
-    const mirror = mirrorRef.current;
-    if (!textarea || !mirror) {
-      return;
-    }
-
-    const computed = window.getComputedStyle(textarea);
-    mirror.style.width = `${textarea.clientWidth}px`;
-    mirror.style.fontFamily = computed.fontFamily;
-    mirror.style.fontSize = computed.fontSize;
-    mirror.style.fontWeight = computed.fontWeight;
-    mirror.style.lineHeight = computed.lineHeight;
-    mirror.style.letterSpacing = computed.letterSpacing;
-    mirror.style.paddingTop = computed.paddingTop;
-    mirror.style.paddingRight = computed.paddingRight;
-    mirror.style.paddingBottom = computed.paddingBottom;
-    mirror.style.paddingLeft = computed.paddingLeft;
-    mirror.style.borderTopWidth = computed.borderTopWidth;
-    mirror.style.borderLeftWidth = computed.borderLeftWidth;
-    mirror.style.boxSizing = computed.boxSizing;
-    mirror.style.transform = `translate(${-textarea.scrollLeft}px, ${-textarea.scrollTop}px)`;
-  }, []);
-
-  useLayoutEffect(() => {
-    syncMirrorLayout();
-  }, [value, caret, isOpen, syncMirrorLayout]);
-
-  const applySelection = useCallback(
-    (option: SuggestionOption) => {
       if (!trigger) {
-        return;
+        return null;
       }
 
-      const replacement =
-        option.kind === "key"
-          ? `${option.label}:`
-          : formatValueToken(trigger.mode === "value" ? trigger.key : "", option.label);
-
-      const nextValue = value.slice(0, trigger.start) + replacement + value.slice(trigger.end);
-      const nextCaret = trigger.start + replacement.length;
-
-      setDismissedTriggerKey(null);
-      onChange(nextValue);
-      setCaret(nextCaret);
-
-      requestAnimationFrame(() => {
-        const el = inputRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(nextCaret, nextCaret);
+      if (trigger.mode === "key") {
+        const hasCached = hasNonEmptyData(queryClient.getQueryData(["prometheus-label"]));
+        if (!hasCached) {
+          viewRef.current?.dispatch({
+            effects: setStatusTooltip.of({ kind: "loading", pos: context.pos })
+          });
         }
-      });
-    },
-    [trigger, value, onChange]
-  );
+        try {
+          const labels = await queryClient.query({
+            queryKey: ["prometheus-label"],
+            queryFn: () => getAlertRuleLabels(),
+            staleTime: NON_EMPTY_STALE_TIME,
+            retry: 1
+          });
 
-  function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
-    const nextVal = e.target.value;
-    const nextCaret = e.target.selectionStart ?? nextVal.length;
-    setDismissedTriggerKey(null);
-    onChange(nextVal);
-    setCaret(nextCaret);
-  }
+          if (context.aborted) {
+            viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
+            return null;
+          }
 
-  function handleSelectOrClick() {
-    const el = inputRef.current;
-    if (el) {
-      setCaret(el.selectionStart ?? value.length);
-    }
-  }
+          const labelsList = Array.from(new Set(labels ?? []));
+          if (labelsList.length === 0) {
+            viewRef.current?.dispatch({
+              effects: setStatusTooltip.of({
+                kind: "empty",
+                pos: context.pos,
+                message: "No keys returned from server."
+              })
+            });
+            return null;
+          }
 
-  function handleKeyDown(e: KeyboardEvent<HTMLElement>) {
-    if (!isOpen) {
-      return;
-    }
+          viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
 
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      setDismissedTriggerKey(triggerKey);
-      return;
-    }
+          const options: Completion[] = labelsList.map((keyName) => ({
+            label: keyName,
+            type: "property",
+            apply: (view, _completion, from, to) => {
+              const insert = `${keyName}:`;
+              view.dispatch({
+                changes: { from, to, insert },
+                selection: { anchor: from + insert.length }
+              });
+              queueMicrotask(() => startCompletion(view));
+            }
+          }));
 
-    if (options.length === 0) {
-      return;
-    }
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setHighlightedIndex((prev) => (prev + 1) % options.length);
-      return;
-    }
-
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length);
-      return;
-    }
-
-    if (e.key === "Enter" || e.key === "Tab") {
-      const selected = options[highlightedIndex];
-      if (selected) {
-        e.preventDefault();
-        applySelection(selected);
+          return {
+            from: trigger.start,
+            to: trigger.end,
+            options,
+            validFor: /^[a-zA-Z0-9_.-]*$/
+          };
+        } catch {
+          if (context.aborted) {
+            viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
+            return null;
+          }
+          viewRef.current?.dispatch({
+            effects: setStatusTooltip.of({
+              kind: "error",
+              pos: context.pos,
+              message: "Failed to load suggestions. Click or type to retry."
+            })
+          });
+          return null;
+        }
       }
+
+      const activeKey = trigger.key;
+      const alertType = typeRef.current;
+      const valueFrom = trigger.start + activeKey.length + 1;
+
+      const isDataSource =
+        activeKey === "data-source" ||
+        activeKey === "prometheus_instance" ||
+        activeKey === "grafana_instance";
+      const isAlertName = activeKey === "data-source-alert-name" || activeKey === "alertname";
+      const targetQueryKey = isDataSource
+        ? ["alert-rule-data-source", alertType]
+        : isAlertName
+          ? ["all-alert-rule-names", alertType]
+          : ["prometheus-label-value", activeKey];
+
+      if (!hasNonEmptyData(queryClient.getQueryData(targetQueryKey))) {
+        viewRef.current?.dispatch({
+          effects: setStatusTooltip.of({ kind: "loading", pos: context.pos })
+        });
+      }
+
+      try {
+        let rawValues: string[] = [];
+
+        if (isDataSource) {
+          const dataSources = await queryClient.query({
+            queryKey: ["alert-rule-data-source", alertType],
+            queryFn: () => getAlertRuleDataSourcesByAlertType(alertType),
+            staleTime: NON_EMPTY_STALE_TIME,
+            retry: 1
+          });
+          rawValues = (dataSources ?? []).map((ds) => ds.name);
+        } else if (isAlertName) {
+          rawValues =
+            (await queryClient.query({
+              queryKey: ["all-alert-rule-names", alertType],
+              queryFn: () => getDataSourceAlertName(alertType),
+              staleTime: NON_EMPTY_STALE_TIME,
+              retry: 1
+            })) ?? [];
+        } else {
+          rawValues =
+            (await queryClient.query({
+              queryKey: ["prometheus-label-value", activeKey],
+              queryFn: () => getAlertRuleLabelValues(activeKey),
+              staleTime: NON_EMPTY_STALE_TIME,
+              retry: 1
+            })) ?? [];
+        }
+
+        if (context.aborted) {
+          viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
+          return null;
+        }
+
+        if (rawValues.length === 0) {
+          viewRef.current?.dispatch({
+            effects: setStatusTooltip.of({
+              kind: "empty",
+              pos: context.pos,
+              message: `No values found for "${activeKey}".`
+            })
+          });
+          return null;
+        }
+
+        viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
+
+        const options: Completion[] = rawValues.map((val) => ({
+          label: val,
+          type: "text",
+          apply: (view, _completion, from, to) => {
+            const insert = formatValueOnly(val);
+            view.dispatch({
+              changes: { from, to, insert },
+              selection: { anchor: from + insert.length }
+            });
+          }
+        }));
+
+        return {
+          from: valueFrom,
+          to: trigger.end,
+          options,
+          validFor: /^[^\s()&|!]*$/
+        };
+      } catch {
+        if (context.aborted) {
+          viewRef.current?.dispatch({ effects: setStatusTooltip.of(null) });
+          return null;
+        }
+        viewRef.current?.dispatch({
+          effects: setStatusTooltip.of({
+            kind: "error",
+            pos: context.pos,
+            message: "Failed to load suggestions. Click or type to retry."
+          })
+        });
+        return null;
+      }
+    };
+  }, [queryClient]);
+
+  useEffect(() => {
+    const parent = containerRef.current;
+    if (!parent) {
+      return;
     }
-  }
 
-  function getOptionId(index: number) {
-    return `${listboxId}-option-${index}`;
-  }
-
-  const mirrorText = value.slice(0, caret);
-
-  return (
-    <ClickAwayListener onClickAway={() => setDismissedTriggerKey(triggerKey)}>
-      <Box sx={{ position: "relative", width: "100%" }}>
-        <Box
-          ref={mirrorRef}
-          aria-hidden="true"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            visibility: "hidden",
-            pointerEvents: "none",
-            whiteSpace: "pre-wrap",
-            wordWrap: "break-word",
-            overflowWrap: "break-word",
-            direction: "ltr"
-          }}
-        >
-          {mirrorText}
-          <span
-            ref={caretAnchorRef}
-            style={{ display: "inline-block", height: "1.25em", verticalAlign: "text-bottom" }}
-          >
-            &#8203;
-          </span>
-        </Box>
-
-        <TextField
-          label="Query"
-          variant="filled"
-          multiline
-          minRows={4}
-          fullWidth
-          inputRef={inputRef}
-          value={value}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onClick={handleSelectOrClick}
-          onKeyUp={handleSelectOrClick}
-          onScroll={syncMirrorLayout}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
-          error={error}
-          helperText={helperText}
-          placeholder="alertname:HighRequestLatency && ( severity:critical || ! job:api )"
-          slotProps={{
-            htmlInput: {
-              dir: "ltr",
-              role: "combobox",
-              "aria-expanded": isOpen,
-              "aria-controls": isOpen ? listboxId : undefined,
-              "aria-activedescendant":
-                isOpen && options.length > 0 && highlightedIndex >= 0
-                  ? getOptionId(highlightedIndex)
-                  : undefined,
-              spellCheck: false,
-              style: {
-                fontFamily: "monospace"
+    const state = EditorState.create({
+      doc: value,
+      extensions: [
+        textQueryLanguage,
+        bracketMatching(),
+        EditorView.lineWrapping,
+        placeholder(QUERY_PLACEHOLDER),
+        statusTooltipField,
+        linter(
+          (view) => {
+            const text = view.state.doc.toString();
+            if (!text.trim()) {
+              return [];
+            }
+            const result = validateTextQuery(text);
+            if (result.valid) {
+              return [];
+            }
+            const from = Math.max(0, Math.min(result.from ?? 0, text.length));
+            const rawTo = result.to ?? text.length;
+            const to = Math.max(from, Math.min(rawTo, text.length));
+            const adjustedFrom = to === from && from > 0 ? from - 1 : from;
+            const diagnostics: Diagnostic[] = [
+              {
+                from: adjustedFrom,
+                to: Math.max(adjustedFrom + 1, to),
+                severity: "error",
+                message: result.error
+              }
+            ];
+            return diagnostics;
+          },
+          { delay: 250 }
+        ),
+        tooltips({
+          position: "fixed"
+        }),
+        themeCompartmentRef.current.of(createTextQueryTheme(resolvedMode, muiTheme)),
+        autocompletion({
+          override: [completionSource],
+          activateOnTyping: true,
+          closeOnBlur: true,
+          icons: false
+        }),
+        keymap.of([{ key: "Tab", run: acceptCompletion }]),
+        EditorView.domEventHandlers({
+          keydown: (event, view) => {
+            if (event.key === "Escape") {
+              if (view.state.field(statusTooltipField, false)) {
+                event.stopPropagation();
+                view.dispatch({ effects: setStatusTooltip.of(null) });
+              } else if (completionStatus(view.state) === "active") {
+                event.stopPropagation();
               }
             }
-          }}
-        />
+            return false;
+          },
+          mousedown: (_event, view) => {
+            queueMicrotask(() => {
+              const text = view.state.doc.toString();
+              const caret = view.state.selection.main.head;
+              if (getTriggerContext(text, caret) && completionStatus(view.state) === null) {
+                startCompletion(view);
+              }
+            });
+            return false;
+          },
+          focus: (_event, view) => {
+            setIsFocused(true);
+            const text = view.state.doc.toString();
+            const caret = view.state.selection.main.head;
+            if (getTriggerContext(text, caret) && completionStatus(view.state) === null) {
+              queueMicrotask(() => startCompletion(view));
+            }
+            return false;
+          },
+          blur: (_event, view) => {
+            setIsFocused(false);
+            view.dispatch({ effects: setStatusTooltip.of(null) });
+            return false;
+          }
+        }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            const nextValue = update.state.doc.toString();
+            onChangeRef.current(nextValue);
 
-        <Popper
-          open={isOpen}
-          anchorEl={caretAnchorRef.current}
-          placement="bottom-start"
-          modifiers={[{ name: "offset", options: { offset: [0, 24] } }]}
-          sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
-        >
-          <Paper
-            elevation={6}
-            sx={{
-              mt: 0.5,
-              minWidth: 260,
-              maxWidth: 420,
-              maxHeight: 240,
-              overflowY: "auto",
-              border: 1,
-              borderColor: "divider",
-              bgcolor: "background.paper"
-            }}
-          >
-            {isLoading ? (
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center", px: 1.5, py: 1.25 }}>
-                <CircularProgress size={14} />
-                <Typography variant="body2" color="text.secondary">
-                  Loading suggestions...
-                </Typography>
-              </Stack>
-            ) : isError ? (
-              <Typography variant="body2" color="error" sx={{ px: 1.5, py: 1.25 }}>
-                Failed to load suggestions.
-              </Typography>
-            ) : options.length === 0 ? (
-              <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py: 1.25 }}>
-                {emptyMessage}
-              </Typography>
-            ) : (
-              <List id={listboxId} role="listbox" dense disablePadding>
-                {options.map((option, index) => {
-                  const isSelected = index === highlightedIndex;
-                  return (
-                    <ListItemButton
-                      key={option.id}
-                      id={getOptionId(index)}
-                      ref={(el) => {
-                        optionRefs.current[index] = el;
-                      }}
-                      role="option"
-                      aria-selected={isSelected}
-                      selected={isSelected}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                      }}
-                      onMouseEnter={() => setHighlightedIndex(index)}
-                      onClick={() => applySelection(option)}
-                      sx={{ py: 0.75, px: 1.5 }}
-                    >
-                      <ListItemText
-                        primary={option.label}
-                        slotProps={{
-                          primary: {
-                            variant: "body2",
-                            sx: { fontFamily: "monospace" }
-                          }
-                        }}
-                      />
-                    </ListItemButton>
-                  );
-                })}
-              </List>
-            )}
-          </Paper>
-        </Popper>
+            const caret = update.state.selection.main.head;
+            const trigger = getTriggerContext(nextValue, caret);
+            if (trigger && completionStatus(update.state) === null) {
+              queueMicrotask(() => startCompletion(update.view));
+            }
+          }
+        })
+      ]
+    });
+
+    const view = new EditorView({ state, parent });
+    viewRef.current = view;
+
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completionSource]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: themeCompartmentRef.current.reconfigure(createTextQueryTheme(resolvedMode, muiTheme))
+    });
+  }, [resolvedMode, muiTheme]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    const currentDoc = view.state.doc.toString();
+    if (currentDoc !== value) {
+      view.dispatch({
+        changes: { from: 0, to: currentDoc.length, insert: value }
+      });
+    }
+  }, [value]);
+
+  const isDark = resolvedMode === "dark";
+  const filledBg = isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(0, 0, 0, 0.06)";
+  const filledHoverBg = isDark ? "rgba(255, 255, 255, 0.13)" : "rgba(0, 0, 0, 0.09)";
+
+  return (
+    <FormControl fullWidth error={error} variant="filled">
+      <InputLabel
+        shrink
+        focused={isFocused}
+        error={error}
+        sx={{
+          color: "text.secondary",
+          "&.Mui-focused": {
+            color: error ? "error.main" : "primary.main"
+          }
+        }}
+      >
+        Query
+      </InputLabel>
+      <Box
+        onClick={() => viewRef.current?.focus()}
+        sx={{
+          position: "relative",
+          bgcolor: isFocused ? filledHoverBg : filledBg,
+          borderRadius: "0.55rem",
+          px: "12px",
+          pt: "25px",
+          pb: "8px",
+          cursor: "text",
+          transition: "background-color 200ms cubic-bezier(0, 0, 0.2, 1)",
+          ...(error && {
+            boxShadow: `inset 0 0 0 1px ${muiTheme.palette.error.main}`
+          }),
+          "&:hover": {
+            bgcolor: filledHoverBg
+          }
+        }}
+      >
+        <Box ref={containerRef} dir="ltr" />
       </Box>
-    </ClickAwayListener>
+      {helperText ? <FormHelperText>{helperText}</FormHelperText> : null}
+    </FormControl>
   );
 }
