@@ -52,3 +52,4 @@ RUN composer dump-autoload --optimize --no-interaction \
 
 EXPOSE 9000
 ENTRYPOINT ["/bin/sh", "/opt/skylogs-api/docker-entrypoint.sh"]
+CMD []
