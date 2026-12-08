@@ -35,7 +35,7 @@ export const splunkAlertRuleSchema = z.object({
 type SplunkFromType = z.infer<typeof splunkAlertRuleSchema>;
 type SplunkAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: SplunkFromType = {
@@ -100,7 +100,7 @@ export default function SplunkAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Splunk Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

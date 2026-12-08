@@ -39,7 +39,7 @@ export const zabbixAlertRuleSchema = z.object({
 type ZabbixFromType = z.infer<typeof zabbixAlertRuleSchema>;
 type ZabbixAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: ZabbixFromType = {
@@ -104,7 +104,7 @@ export default function ZabbixAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Zabbix Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

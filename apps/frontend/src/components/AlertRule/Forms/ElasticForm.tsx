@@ -43,7 +43,7 @@ export const elasticAlertRuleSchema = z.object({
 type ElasticFormType = z.infer<typeof elasticAlertRuleSchema>;
 type ElasticAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: ElasticFormType = {
@@ -103,7 +103,7 @@ export default function ElasticAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Elastic Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

@@ -28,9 +28,14 @@ const ZABBIX_CREATE_DATA_URL = `${ALERT_RULE_URL}/create-data/zabbix`;
 const ALERT_RULE_GROUP_ACTION = `${ALERT_RULE_URL}/group-action`;
 const BEHAVIOR_RULE_URL = "alert-rule-behavior-rule";
 
-export async function createAlertRule(body: unknown): Promise<ServerResponse<unknown>> {
+export async function createAlertRule(
+  body: unknown
+): Promise<ServerResponse<{ id: IAlertRule["id"] }>> {
   try {
-    const response = await axios.post<ServerResponse<unknown>>(ALERT_RULE_URL, body);
+    const response = await axios.post<ServerResponse<{ id: IAlertRule["id"] }>>(
+      ALERT_RULE_URL,
+      body
+    );
     return response.data;
   } catch (error) {
     throw error;

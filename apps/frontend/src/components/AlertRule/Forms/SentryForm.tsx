@@ -35,7 +35,7 @@ export const sentryAlertRuleSchema = z.object({
 type SentryFromType = z.infer<typeof sentryAlertRuleSchema>;
 type SentryAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: SentryFromType = {
@@ -100,7 +100,7 @@ export default function SentryAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Sentry Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

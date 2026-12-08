@@ -28,7 +28,7 @@ export const notificationSchema = z.object({
 type NotificationFormType = z.infer<typeof notificationSchema>;
 type NotificationModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: NotificationFormType = {
@@ -72,7 +72,7 @@ export default function NotificationForm({ onClose, onSubmit, data }: Notificati
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Notification Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

@@ -88,7 +88,7 @@ export const generalAlertRuleSchema = z
 type GeneralAlertRuleType = z.infer<typeof generalAlertRuleSchema>;
 type GeneralAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
   type: Extract<DataSourceType, "prometheus" | "pmm" | "grafana">;
 };
 
@@ -183,7 +183,7 @@ export default function GeneralAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success(`${capitalizeFirstLetter(type)} Alert Rule Created Successfully.`);
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

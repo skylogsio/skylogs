@@ -48,7 +48,7 @@ export const clientApiSchema = z
 type ClientAPIFormType = z.infer<typeof clientApiSchema>;
 type ClientAPIModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: ClientAPIFormType = {
@@ -95,7 +95,7 @@ export default function ClientAPIForm({ onClose, onSubmit, data }: ClientAPIModa
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Client Api Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }

@@ -41,7 +41,7 @@ export const victoriaLogsSchema = z.object({
 type VictoriaLogsFormType = z.infer<typeof victoriaLogsSchema>;
 type VictoriaLogsAlertRuleModalProps = Pick<ModalContainerProps, "onClose"> & {
   data: CreateUpdateModal<IAlertRule>;
-  onSubmit: () => void;
+  onSubmit: (createdAlertId?: string) => void;
 };
 
 const emptyFormValues: VictoriaLogsFormType = {
@@ -99,7 +99,7 @@ export default function VictoriaLogsAlertRuleForm({
     onSuccess: (data) => {
       if (data.status) {
         toast.success("Victoria Logs Alert Rule Created Successfully.");
-        onSubmit();
+        onSubmit(data.data?.id);
         onClose?.();
       }
     }
