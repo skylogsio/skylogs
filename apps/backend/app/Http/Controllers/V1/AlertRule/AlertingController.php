@@ -361,7 +361,7 @@ class AlertingController extends Controller
                 }
             }
 
-            return ['status' => true];
+            return ['status' => true,'data' => $alert->id];
         } else {
             return ['status' => false, 'message' => $va->errors()->first() ?? 'Error'];
         }
