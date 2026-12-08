@@ -1,6 +1,8 @@
 # ---------- Build stage ----------
 FROM golang:1.26-alpine AS builder
 
+ARG TARGETARCH
+
 WORKDIR /app
 
 # Install CA certs (needed for HTTPS)
@@ -12,7 +14,7 @@ RUN go mod download
 COPY . .
 
 # Build static binary
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -o skylogs-sentinel ./cmd/sentinel
 # ---------- Runtime stage ----------
 FROM gcr.io/distroless/base-debian12
