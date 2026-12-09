@@ -10,7 +10,7 @@
 #     registry: ghcr.io
 #     username: ${{ github.actor }}
 #     password: ${{ secrets.GITHUB_TOKEN }}
-# and change IMAGE_BASE to ghcr.io/skylogsio
+# and change IMAGE_BASE to ghcr.io/skylogs
 #
 # ADJUST: the dockerfile/context paths in the matrix below to match your repo.
 name: Release Images
@@ -21,7 +21,7 @@ on:
       - "v*.*.*"
 
 env:
-  IMAGE_BASE: skylogsio   # Docker Hub namespace
+  IMAGE_BASE: skylogs   # Docker Hub namespace
 
 jobs:
   build:
