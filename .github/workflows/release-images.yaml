@@ -10,7 +10,7 @@
 #     registry: ghcr.io
 #     username: ${{ github.actor }}
 #     password: ${{ secrets.GITHUB_TOKEN }}
-# and change IMAGE_BASE to ghcr.io/skylogsio
+# and change IMAGE_BASE to ghcr.io/skylogs
 #
 # ADJUST: the dockerfile/context paths in the matrix below to match your repo.
 name: Release Images
@@ -21,7 +21,7 @@ on:
       - "v*.*.*"
 
 env:
-  IMAGE_BASE: skylogsio   # Docker Hub namespace
+  IMAGE_BASE: skylogs   # Docker Hub namespace
 
 jobs:
   build:
@@ -32,15 +32,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: skylogs-api
+          - name: api
             context: apps/backend
             dockerfile: apps/backend/Dockerfile
-          - name: skylogs-frontend
+          - name: frontend
             context: apps/frontend
             dockerfile: apps/frontend/Dockerfile
-          - name: skylogs-sentinel
+          - name: sentinel
             context: apps/sentinel
             dockerfile: apps/sentinel/Dockerfile
+          - name: raft
+            context: apps/raft
+            dockerfile: apps/raft/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
