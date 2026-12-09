@@ -50,7 +50,7 @@ x-front-env: &front-env
 
 services:
   back:
-    image: ${IMAGE_TAG_BACK:-skylogs/skylogs-api:latest}
+    image: ${IMAGE_TAG_BACK:-skylogs/api:latest}
     restart: unless-stopped
     volumes:
       - back_data:/var/www/html:rw
@@ -71,7 +71,7 @@ services:
     <<: *back-env
 
   front:
-    image: ${IMAGE_TAG_FRONT:-skylogs/skylogs-frontend:latest}
+    image: ${IMAGE_TAG_FRONT:-skylogs/frontend:latest}
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -82,7 +82,7 @@ services:
     <<: *front-env
 
   horizon:
-    image: ${IMAGE_TAG_BACK:-skylogs/skylogs-api:latest}
+    image: ${IMAGE_TAG_BACK:-skylogs/api:latest}
     restart: unless-stopped
     command: horizon
     depends_on:
@@ -97,7 +97,7 @@ services:
     <<: *back-env
 
   crontab:
-    image: ${IMAGE_TAG_BACK:-skylogs/skylogs-api:latest}
+    image: ${IMAGE_TAG_BACK:-skylogs/api:latest}
     command: crontab
     restart: unless-stopped
     depends_on:
@@ -162,7 +162,7 @@ services:
 
   # Only starts when the ha profile is enabled. Set HA_ENABLED=true as well.
   raft:
-    image: ${IMAGE_TAG_RAFT:-skylogs/skylogs-raft:latest}
+    image: ${IMAGE_TAG_RAFT:-skylogs/raft:latest}
     profiles: ["ha"]
     ports:
       - "7000:7000"
@@ -184,7 +184,7 @@ services:
 
   # Only starts when the multizone profile is enabled.
   sentinel:
-    image: ${IMAGE_TAG_SENTINEL:-skylogs/skylogs-sentinel:latest}
+    image: ${IMAGE_TAG_SENTINEL:-skylogs/sentinel:latest}
     profiles: ["multizone"]
     restart: unless-stopped
     depends_on:

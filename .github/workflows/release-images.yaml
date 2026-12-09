@@ -32,15 +32,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: skylogs-api
+          - name: api
             context: apps/backend
             dockerfile: apps/backend/Dockerfile
-          - name: skylogs-frontend
+          - name: frontend
             context: apps/frontend
             dockerfile: apps/frontend/Dockerfile
-          - name: skylogs-sentinel
+          - name: sentinel
             context: apps/sentinel
             dockerfile: apps/sentinel/Dockerfile
+          - name: raft
+            context: apps/raft
+            dockerfile: apps/raft/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
