@@ -6,14 +6,26 @@ set -e
 # DEPLOY_TYPE, and defaults to web. Anything else is run as given.
 role="${1:-${DEPLOY_TYPE:-web}}"
 
+# Image builds have .env.example only (.env is gitignored). Web, Horizon, and
+# crontab must share APP_NAME / QUEUE_CONNECTION or Horizon heartbeats land
+# under a different Redis prefix than /horizon reads (dashboard stays Inactive).
+ensure_env() {
+    if [ ! -f .env ]; then
+        echo "Creating .env from .env.example..."
+        cp .env.example .env
+    fi
+}
+
 case "$role" in
     horizon)
         cd /opt/skylogs-api
+        ensure_env
         echo "Starting Horizon..."
         exec php artisan horizon
         ;;
     crontab)
         cd /opt/skylogs-api
+        ensure_env
         # cron starts schedule:run with an empty environment, so this
         # container's environment has to be baked into the config cache.
         echo "Caching config for the scheduler..."
@@ -34,15 +46,12 @@ esac
 
 cp -R /opt/skylogs-api/. /var/www/html/
 
-if [ ! -f /var/www/html/.env ]; then
-    cp /var/www/html/.env.example /var/www/html/.env
-fi
+cd /var/www/html
+ensure_env
 
 chown -R www-data:www-data \
-    /var/www/html/storage \
-    /var/www/html/bootstrap/cache
-
-cd /var/www/html
+    storage \
+    bootstrap/cache
 
 if [ -z "${APP_KEY:-}" ]; then
     echo "Generating application key..."

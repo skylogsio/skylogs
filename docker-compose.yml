@@ -16,6 +16,8 @@
 
 x-back-env: &back-env
   environment:
+    APP_NAME: "${APP_NAME:-Skylogs}"
+    APP_ENV: "${APP_ENV:-local}"
     APP_KEY: "${APP_KEY:-base64:bG9jYWwtZGV2LW9ubHktYXBwLWtleS1jaGFuZ2UhISE=}"
     APP_DEBUG: "${APP_DEBUG:-true}"
     APP_URL: "${APP_URL:-http://localhost}"
@@ -29,6 +31,11 @@ x-back-env: &back-env
     DB_USERNAME: "${MONGO_ROOT_USERNAME:-}"
     DB_PASSWORD: "${MONGO_ROOT_PASSWORD:-}"
     DB_AUTHENTICATION_DATABASE: "${DB_AUTHENTICATION_DATABASE:-admin}"
+    # Horizon only works with redis. Keep APP_NAME identical on back/horizon/crontab
+    # or the dashboard reads a different Redis prefix and stays Inactive.
+    QUEUE_CONNECTION: "${QUEUE_CONNECTION:-redis}"
+    CACHE_STORE: "${CACHE_STORE:-redis}"
+    REDIS_CLIENT: "${REDIS_CLIENT:-phpredis}"
     REDIS_HOST: "${REDIS_HOST:-redis}"
     REDIS_PORT: "${REDIS_PORT:-6379}"
     REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
