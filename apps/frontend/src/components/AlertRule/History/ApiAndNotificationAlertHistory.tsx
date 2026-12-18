@@ -10,6 +10,7 @@ import { IAlertRule, IApiAndNotificationAlertRuleHistory } from "@/@types/alertR
 import { getAlertRuleHistory } from "@/api/alertRule";
 import AlertRuleStatusIndicator from "@/components/AlertRule/AlertRuleStatusIndicator";
 import EmptyList from "@/components/EmptyList";
+import NotifyStateCell from "@/components/AlertRule/History/NotifyStateCell";
 import DataTable from "@/components/Table/DataTable";
 
 export default function ApiAndNotificationAlertHistory({ alertId }: { alertId: IAlertRule["id"] }) {
@@ -64,7 +65,17 @@ export default function ApiAndNotificationAlertHistory({ alertId }: { alertId: I
             cell: ({ row }) => <AlertRuleStatusIndicator status={row.original.status} />
           },
           { header: "Description", accessorKey: "description" },
-          { header: "Date", accessorKey: "createdAt" }
+          { header: "Date", accessorKey: "createdAt" },
+          {
+            header: "Notify State",
+            cell: ({ row }) => (
+              <NotifyStateCell
+                alertRuleId={alertId}
+                historyId={row.original.id}
+                deliveryCounts={row.original.deliveryCounts}
+              />
+            )
+          }
         ]}
       />
       <Stack

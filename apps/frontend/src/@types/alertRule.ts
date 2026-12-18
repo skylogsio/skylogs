@@ -107,6 +107,18 @@ export interface IAccessOption {
   label: string;
 }
 
+export interface IDeliveryCounts {
+  sent: number;
+  failed: number;
+}
+
+export interface IAlertRuleHistoryFailuresResponse {
+  endpointId: string;
+  endpointName: string;
+  endpointType: string;
+  lastError: string;
+}
+
 export interface IApiAndNotificationAlertRuleHistory {
   alertRuleId: string;
   alertRuleName: string;
@@ -118,6 +130,7 @@ export interface IApiAndNotificationAlertRuleHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 export interface IElasticAlertHistory {
@@ -134,6 +147,7 @@ export interface IElasticAlertHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 export interface IVictoriaLogsAlertHistory {
@@ -150,6 +164,7 @@ export interface IVictoriaLogsAlertHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 export interface IApiAlertRuleInstance {
@@ -191,6 +206,7 @@ export interface IPrometheusAlertHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 export interface IGrafanaAndPmmAlertHistory {
@@ -211,6 +227,7 @@ export interface IGrafanaAndPmmAlertHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 export interface IZabbixAlertHistory {
   dataSourceId: string;
@@ -271,6 +288,7 @@ export interface IZabbixAlertHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 export interface IZabbixHistoryInstance extends IZabbixAlertHistory {}
@@ -287,6 +305,7 @@ interface ISentryBaseHistory {
   updatedAt: string;
   createdAt: string;
   id: string;
+  deliveryCounts?: IDeliveryCounts;
 }
 
 interface ISentryEventHistory extends ISentryBaseHistory {
