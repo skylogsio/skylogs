@@ -1,3 +1,4 @@
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { backdropClasses, Box, Fade, Modal, Paper } from "@mui/material";
@@ -24,9 +25,17 @@ type AlertRuleModalProps = Pick<ModalContainerProps, "open" | "onClose"> & {
 };
 
 export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertRuleModalProps) {
+  const router = useRouter();
   const [selectedAlertRuleType, setSelectedAlertRuleType] = useState<AlertRuleType>(
     Object.keys(ALERT_RULE_VARIANTS)[0] as AlertRuleType
   );
+
+  function handleFormSubmit(createdAlertId?: string) {
+    onSubmit();
+    if (createdAlertId) {
+      router.push(`/alert-rule/${createdAlertId}`);
+    }
+  }
 
   useQuery({
     queryKey: ["alert-rule-create-data"],
@@ -40,7 +49,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
           <ClientAPIForm
             onClose={onClose}
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
           />
         );
       case "pmm":
@@ -49,7 +58,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <GeneralAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
             type={selectedAlertRuleType}
           />
@@ -58,7 +67,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <SentryAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
@@ -66,7 +75,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <ZabbixAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
@@ -74,7 +83,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <SplunkAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
@@ -82,7 +91,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <ElasticAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
@@ -90,7 +99,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <VictoriaLogsAlertRuleForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
@@ -98,7 +107,7 @@ export default function AlertRuleModal({ open, onClose, onSubmit, data }: AlertR
         return (
           <NotificationForm
             data={data as CreateUpdateModal<IAlertRule>}
-            onSubmit={onSubmit}
+            onSubmit={handleFormSubmit}
             onClose={onClose}
           />
         );
