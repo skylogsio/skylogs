@@ -417,11 +417,7 @@ func (n *Node) dispatchClusterAlerts(ctx context.Context, client *http.Client, t
             Description: clusterDescription(report, id, status, tracker.lastLeader, leaderChange),
         }
 
-        // Record Fire before sending to avoid duplicate alert creation.
-        if state == "FIRE" {
-            tracker.sent[id] = state
-        }
-
+        // Record delivery only after success so failed alerts can be retried.
         err := n.sendClusterAlert(ctx, client, url, payload)
         if err != nil {
             if ctx.Err() == nil {

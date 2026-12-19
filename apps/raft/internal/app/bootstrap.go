@@ -1,7 +1,11 @@
 package app
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"RAFT_Service/internal/api/handler"
@@ -18,6 +22,7 @@ type App struct {
 	Config  *model.Config
 	Service *service.NodeService
 	Router  *gin.Engine
+	Server  *http.Server
 }
 
 // New initializes the application and its Raft-backed services.
@@ -26,12 +31,16 @@ func New() (*App, error) {
 	config := model.ParseConfig()
 
 	// Check for existing Raft data.
-	if hasExistingData(config.DataDir) {
+	existing, err := HasRaftData(config.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("check Raft data: %w", err)
+	}
+	if existing {
 		log.Info().
 			Str("data_dir", config.DataDir).
-			Msg("existing raft data found, ignoring bootstrap and join flags")
+			Msg("existing raft files found, disabling bootstrap and joining through VIP")
 
-		config.JoinAddress = "http://" + os.Getenv("VIP") + ":" + strconv.Itoa(config.HTTPPort)
+		config.JoinAddress = "http://" + config.VIP + ":" + strconv.Itoa(config.HTTPPort)
 		config.Bootstrap = false
 	}
 
@@ -49,9 +58,21 @@ func New() (*App, error) {
 	router := gin.New()
 
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+		// Include the set key without reading or logging the request body again.
+		Formatter: func(p gin.LogFormatterParams) string {
+			key := ""
+			if value, ok := p.Keys["set_key"].(string); ok {
+				key = fmt.Sprintf(" | key=%q", value)
+			}
+			return fmt.Sprintf("[GIN] %s | %3d | %13v | %15s | %-7s %q%s\n%s",
+				p.TimeStamp.Format("2006/01/02 - 15:04:05"), p.StatusCode,
+				p.Latency, p.ClientIP, p.Method, p.Path, key, p.ErrorMessage)
+		},
 		SkipPaths: []string{
 			"/leader",
 			"/health",
+			"/status",
+			"/cluster/status",
 		},
 	}))
 
@@ -67,12 +88,44 @@ func New() (*App, error) {
 	}, nil
 }
 
-// hasExistingData checks whether a Raft data directory contains files.
-func hasExistingData(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
+// HasRaftData checks for known Raft files, including empty files and partial
+// snapshots. It detects file presence, not valid state or cluster membership.
+func HasRaftData(dir string) (bool, error) {
+	for _, name := range []string{"raft-log.db", "raft-stable.db"} {
+		exists, err := raftFileExists(filepath.Join(dir, name))
+		if err != nil || exists {
+			return exists, err
+		}
 	}
+	snapshots := filepath.Join(dir, "snapshots")
+	entries, err := os.ReadDir(snapshots)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		for _, name := range []string{"meta.json", "state.bin"} {
+			exists, err := raftFileExists(filepath.Join(snapshots, entry.Name(), name))
+			if err != nil || exists {
+				return exists, err
+			}
+		}
+	}
+	return false, nil
+}
 
-	return len(entries) > 0
+func raftFileExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
 }

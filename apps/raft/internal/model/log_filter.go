@@ -14,6 +14,21 @@ var raftPeerPattern = regexp.MustCompile(
 	`(?:peer|target|address|server)="?([^\s",]+)`,
 )
 
+var closedBoltTransactionMessage = regexp.MustCompile(`^(?:[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} )?Rollback failed: tx closed\r?\n?$`)
+
+// BoltLogFilter drops only the known redundant rollback message from Go's logger.
+// The standard logger passes each complete message in a single Write call.
+type BoltLogFilter struct {
+	Output io.Writer
+}
+
+func (w BoltLogFilter) Write(p []byte) (int, error) {
+	if closedBoltTransactionMessage.Match(p) {
+		return len(p), nil
+	}
+	return w.Output.Write(p)
+}
+
 // RaftLogFilter suppresses repeated Raft connection logs.
 type RaftLogFilter struct {
 	mu       sync.Mutex

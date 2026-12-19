@@ -5,11 +5,21 @@ import (
     "fmt"
     "net/http"
     "os"
+    "strconv"
     "strings"
     "time"
 )
 
-// Config holds application, Raft, notifier, and alert monitoring settings.
+// MongoConfig contains connection and write-failure settings loaded at startup.
+type MongoConfig struct {
+    URI            string
+    Database       string
+    Collection     string
+    StopOnFailure  bool
+    FailureTimeout time.Duration
+}
+
+// Config holds application, Raft, Mongo, notifier, and alert monitoring settings.
 type Config struct {
     BindAddress      string
     AdvertiseAddress string
@@ -19,6 +29,8 @@ type Config struct {
     Bootstrap        bool
     JoinAddress      string
     NodeID           string
+    VIP              string
+    Mongo            MongoConfig
 
     NotifyURL    string
     NotifySecret string
@@ -51,6 +63,15 @@ func ParseConfig() *Config {
     flag.StringVar(&config.NotifyHeader, "notify-header", "X-Raft-Notify-Secret", "Notifier secret header name")
 
     flag.Parse()
+
+    // Load connection and failure settings in the configuration layer only.
+    config.VIP = os.Getenv("VIP")
+    mongoConfig, err := LoadMongoConfig(config.NodeID)
+    if err != nil {
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
+    }
+    config.Mongo = mongoConfig
 
     config.ClusterReportURL = os.Getenv("RAFT_CLUSTER_REPORT_URL")
     config.ClusterAlertFireURL = os.Getenv("RAFT_CLUSTER_ALERT_FIRE_URL")
@@ -124,4 +145,32 @@ func readClusterReportHeaders() http.Header {
     }
 
     return headers
+}
+
+// LoadMongoConfig reads and validates Mongo environment settings once at startup.
+func LoadMongoConfig(nodeID string) (MongoConfig,error) {
+    config:=MongoConfig{
+        URI:os.Getenv("MONGO_URI"),
+        Database:os.Getenv("MONGO_DATABASE"),
+        Collection:os.Getenv("MONGO_COLLECTION"),
+        StopOnFailure:true,
+        FailureTimeout:30*time.Second,
+    }
+
+    // Apply connection defaults for this node.
+    if config.Database=="" {config.Database="raft_service"}
+    if config.Collection=="" {config.Collection="state_"+nodeID}
+
+    // Validate the failure policy before any connection is opened.
+    if value,exists:=os.LookupEnv("MONGO_STOP_ON_FAILURE");exists {
+        parsed,err:=strconv.ParseBool(value)
+        if err!=nil {return MongoConfig{},fmt.Errorf("invalid MONGO_STOP_ON_FAILURE: %w",err)}
+        config.StopOnFailure=parsed
+    }
+    if value:=os.Getenv("MONGO_FAILURE_TIMEOUT");value!="" {
+        parsed,err:=time.ParseDuration(value)
+        if err!=nil || parsed<=0 {return MongoConfig{},fmt.Errorf("MONGO_FAILURE_TIMEOUT must be a positive duration")}
+        config.FailureTimeout=parsed
+    }
+    return config,nil
 }

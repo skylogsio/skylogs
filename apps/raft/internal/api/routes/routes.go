@@ -20,6 +20,9 @@ func HomeGroupRoutes(
 	{
 		homeGroup.POST("/set", h.HandleSet)
 		homeGroup.GET("/get", h.HandleGet)
+		homeGroup.GET("/count", h.HandleCount)
+		homeGroup.GET("/change", h.HandleChanges)
+		homeGroup.GET("/change/:index", h.HandleGetChange)
 		homeGroup.POST("/join", h.HandleJoin)
 		homeGroup.GET("/status", h.HandleStatus)
 		homeGroup.GET("/leader", h.HandleLeader)

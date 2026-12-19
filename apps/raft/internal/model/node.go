@@ -2,6 +2,9 @@ package model
 
 import (
     "context"
+    "errors"
+    "encoding/json"
+    "strconv"
     "fmt"
     "net"
     "os"
@@ -21,6 +24,9 @@ type Node struct {
     Logger        hclog.Logger
     transport     *raft.NetworkTransport
     monitorCancel context.CancelFunc
+    logStore      *raftboltdb.BoltStore
+    stableStore   *raftboltdb.BoltStore
+    changeCache changePageCache
 }
 
 // IsLeader checks whether this node is the current Raft leader.
@@ -50,7 +56,16 @@ func (n *Node) RemoveServer() raft.IndexFuture {
 }
 
 // SetupRaft initializes Raft, storage, transport, and cluster alert monitoring.
-func (n *Node) SetupRaft() error {
+func (n *Node) SetupRaft() (setupErr error) {
+    // Clean up every resource acquired before a startup failure.
+    ctx, cancel := context.WithCancel(context.Background())
+    n.monitorCancel = cancel
+    defer func() {
+        if setupErr != nil {
+            setupErr = errors.Join(setupErr, n.Shutdown())
+        }
+    }()
+
     // Create data directory.
     if err := os.MkdirAll(n.Config.DataDir, 0755); err != nil {
         return fmt.Errorf("failed to create data directory: %w", err)
@@ -96,10 +111,14 @@ func (n *Node) SetupRaft() error {
         return fmt.Errorf("create Raft log store: %w", err)
     }
 
+    n.logStore = logStore
+
     stableStore, err := raftboltdb.NewBoltStore(filepath.Join(n.Config.DataDir, "raft-stable.db"))
     if err != nil {
         return fmt.Errorf("create Raft stable store: %w", err)
     }
+
+    n.stableStore = stableStore
 
     snapshotStore, err := raft.NewFileSnapshotStore(n.Config.DataDir, 2, os.Stdout)
     if err != nil {
@@ -116,9 +135,17 @@ func (n *Node) SetupRaft() error {
 
     // Observe local leadership changes.
     go func() {
-        for isLeader := range n.raft.LeaderCh() {
+        for {
+            select {
+            case <-ctx.Done():
+                return
+            case isLeader, ok := <-n.raft.LeaderCh():
+                if !ok {
+                    return
+                }
             if isLeader {
                 n.Logger.Info("node became leader", "node_id", n.Config.NodeID, "time", time.Now().Format("2006-01-02 15:04:05.000"))
+                }
             }
         }
     }()
@@ -143,8 +170,6 @@ func (n *Node) SetupRaft() error {
 
     // Start alert monitoring when both external endpoints are configured.
     if n.Config.ClusterAlertFireURL != "" && n.Config.ClusterAlertResolveURL != "" {
-        ctx, cancel := context.WithCancel(context.Background())
-        n.monitorCancel = cancel
         go n.watchClusterChanges(ctx)
     }
 
@@ -168,29 +193,154 @@ func (n *Node) Join(nodeID, addr string) error {
     return nil
 }
 
-// Shutdown stops cluster monitoring and the local Raft instance.
+// Shutdown stops background work and Raft, then closes the remaining resources.
 func (n *Node) Shutdown() error {
+    var shutdownErr error
+
+    // Cancel Mongo retries before waiting for Raft to stop.
+    if n.FSM!=nil && n.FSM.mongo!=nil {n.FSM.mongo.cancel()}
+
+    // Cancel monitoring and leadership observation before stopping Raft.
     if n.monitorCancel != nil {
         n.monitorCancel()
     }
-
     if n.raft != nil {
-        if err := n.raft.Shutdown().Error(); err != nil {
-            return err
-        }
+        shutdownErr = n.raft.Shutdown().Error()
     }
 
-    return nil
+    // Close transport and stores, including resources from a failed startup.
+    if n.transport != nil {
+        shutdownErr = errors.Join(shutdownErr, n.transport.Close())
+    }
+    if n.logStore != nil {
+        shutdownErr = errors.Join(shutdownErr, n.logStore.Close())
+        n.logStore = nil
+    }
+    if n.stableStore != nil {
+        shutdownErr = errors.Join(shutdownErr, n.stableStore.Close())
+        n.stableStore = nil
+    }
+    // Release the startup Mongo connection after Raft has stopped.
+    if n.FSM!=nil && n.FSM.mongo!=nil {
+        shutdownErr=errors.Join(shutdownErr,n.FSM.mongo.Close())
+    }
+    return shutdownErr
 }
 
 // Apply submits a command to the Raft cluster.
-func (n *Node) Apply(cmd []byte) error {
+func (n *Node) Apply(cmd []byte) (ApplyResult,error) {
     if !n.IsLeader() {
-        return fmt.Errorf("not the leader")
+        return ApplyResult{},fmt.Errorf("not the leader")
     }
 
-    if err := n.raft.Apply(cmd, 10*time.Second).Error(); err != nil {
-        return err
+    // Wait for Raft, then check the FSM execution result.
+    future := n.raft.Apply(cmd, 10*time.Second)
+    if err := future.Error(); err != nil {
+        return ApplyResult{},err
     }
-    return nil
+    if err, ok := future.Response().(error); ok {
+        return ApplyResult{},err
+    }
+    result,ok:=future.Response().(ApplyResult)
+    if !ok {return ApplyResult{},fmt.Errorf("unexpected FSM response: %T",future.Response())}
+    return result,nil
+}
+
+// GetChange reads one retained command already applied to this node's FSM.
+func (n *Node) GetChange(index uint64) (Change, bool, error) {
+    if index == 0 || index > n.appliedIndex() { return Change{},false,nil }
+    var entry raft.Log
+    if err:=n.logStore.GetLog(index,&entry); err!=nil {
+        if errors.Is(err,raft.ErrLogNotFound) {return Change{},false,nil}
+        return Change{},false,err
+    }
+    change,ok:=changeFromLog(entry)
+    return change,ok,nil
+}
+
+// Changes reads only a page into memory; the history itself stays in BoltDB.
+func (n *Node) Changes(index uint64,limit int) (page ChangePage, readErr error) {
+    // Serialize page reads so concurrent polling cannot rebuild the same cache.
+    cache:=&n.changeCache
+    cache.mu.Lock()
+    defer cache.mu.Unlock()
+    page=ChangePage{Changes:make([]Change,0),NextIndex:index}
+    // Exclude commands still waiting for FSM execution and skip compacted entries.
+    upper:=n.appliedIndex()
+    if limit<=0 || index>=upper {return page,nil}
+    first,err:=n.logStore.FirstIndex()
+    if err!=nil {return page,err}
+    if first==0 {return page,nil}
+    // Reuse a page only while both applied and retention bounds are unchanged.
+    if cache.valid && cache.index==index && cache.limit==limit && cache.first==first && cache.applied==upper {
+        return cloneChangePage(cache.page),nil
+    }
+    cache.valid=false
+    cache.page=ChangePage{}
+    cacheFirst:=first
+    defer func() {
+        if readErr!=nil {return}
+        // Cap retained payload plus per-entry overhead; oversized pages bypass caching.
+        size:=0
+        for _,change:=range page.Changes {
+            size+=len(change.Key)+len(change.Value)+128
+            if size>4*1024*1024 {return}
+        }
+        cache.index,cache.limit,cache.first,cache.applied=index,limit,cacheFirst,upper
+        cache.page=cloneChangePage(page)
+        cache.valid=true
+    }()
+
+    start:=index+1
+    if start<first {start=first}
+
+    // Skip internal Raft entries and stop after one page plus a lookahead.
+    for current:=start;current<=upper;current++ {
+        var entry raft.Log
+        err:=n.logStore.GetLog(current,&entry)
+        if errors.Is(err,raft.ErrLogNotFound) {
+            // Compaction can advance the first index while this page is read.
+            first,err = n.logStore.FirstIndex()
+            if err!=nil {return page,err}
+            if first==0 || first>upper {return page,nil}
+            if current==upper {break}
+            if first>current {current=first-1}
+            continue
+        }
+        if err!=nil {return page,err}
+        if change,ok:=changeFromLog(entry);ok {
+            if len(page.Changes)==limit {page.HasMore=true;return page,nil}
+            page.Changes=append(page.Changes,change)
+            page.NextIndex=change.Index
+        }
+        if current==upper {break}
+    }
+    return page,nil
+}
+
+// changeFromLog excludes internal entries and commands the FSM would reject.
+func changeFromLog(entry raft.Log) (Change,bool) {
+    if entry.Type!=raft.LogCommand {return Change{},false}
+    var cmd Command
+    if json.Unmarshal(entry.Data,&cmd)!=nil || (cmd.Op!="set" && cmd.Op!="delete") {return Change{},false}
+    change:=Change{Index:entry.Index,Term:entry.Term,Key:cmd.Key,Deleted:cmd.Op=="delete"}
+    if !change.Deleted {
+        change.Value=json.RawMessage(cmd.Value)
+        if !json.Valid(change.Value) {change.Value,_=json.Marshal(cmd.Value)}
+    }
+    return change,true
+}
+
+// appliedIndex includes a restored snapshot only after Raft has completed Restore.
+func (n *Node) appliedIndex() uint64 {
+    if index:=n.FSM.AppliedIndex();index>0 {return index}
+    // Snapshot metadata is published by Raft after successful FSM restoration.
+    index,_:=strconv.ParseUint(n.raft.Stats()["last_snapshot_index"],10,64)
+    return index
+}
+
+// MongoFailure is nil when direct Mongo persistence is not configured.
+func (n *Node) MongoFailure() <-chan error {
+    if n.FSM==nil || n.FSM.mongo==nil {return nil}
+    return n.FSM.mongo.Failure()
 }
