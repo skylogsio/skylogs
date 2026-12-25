@@ -9,6 +9,7 @@ use App\Models\Endpoint;
 use App\Models\User;
 use App\Services\AlertRuleService;
 use App\Services\EndpointService;
+use App\Services\StatusService;
 use App\Services\UserService;
 use Hash;
 use Illuminate\Http\Request;
@@ -17,7 +18,10 @@ use Validator;
 
 class UserController extends Controller
 {
-    public function __construct(private UserService $users) {}
+    public function __construct(
+        private UserService $users,
+        private StatusService $statusService,
+    ) {}
 
     public function Index(Request $request)
     {
@@ -94,6 +98,8 @@ class UserController extends Controller
                 $rule->save();
             }
         }
+
+        $this->statusService->deleteOwnedData($model);
 
         $model->delete();
 

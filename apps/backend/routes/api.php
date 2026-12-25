@@ -71,7 +71,7 @@ Route::prefix('ha')
 Route::prefix('v1')->group(function () {
 
     Route::post('auth/login', [AuthController::class, 'login']);
-    Route::middleware('clusterProxy')->get('status/all', [StatusController::class, 'Status'])->name('status.all');
+    Route::middleware('clusterProxy')->get('status/all', [StatusController::class, 'all'])->name('status.all');
     Route::get('alert-rule/acknowledgeL/{id}', [AlertingController::class, 'AcknowledgeLoginLink'])->name('acknowledgeLink');
 
     /*
@@ -300,15 +300,30 @@ Route::prefix('v1')->group(function () {
                     });
             });
 
+        Route::prefix('/status-page')
+            ->controller(StatusController::class)
+            ->group(function () {
+                Route::get('/', 'pages');
+                Route::post('/', 'storePage');
+                Route::get('/default', 'defaultPage');
+                Route::put('/default', 'updateDefaultPage');
+                Route::get('/global', 'globalPages');
+                Route::post('/{id}/add', 'addPage')->where('id', '[0-9a-fA-F]{24}');
+                Route::delete('/{id}/add', 'removeAddedPage')->where('id', '[0-9a-fA-F]{24}');
+                Route::put('/{id}/layout', 'updateLayout')->where('id', '[0-9a-fA-F]{24}');
+                Route::get('/{id}', 'showPage')->where('id', '[0-9a-fA-F]{24}');
+                Route::put('/{id}', 'updatePage')->where('id', '[0-9a-fA-F]{24}');
+                Route::delete('/{id}', 'destroyPage')->where('id', '[0-9a-fA-F]{24}');
+            });
+
         Route::prefix('/status')
             ->controller(StatusController::class)
-            ->middleware('role:'.Constants::ROLE_OWNER->value.'|'.Constants::ROLE_MANAGER->value)
             ->group(function () {
-                Route::get('/', 'Index');
-                Route::get('/{id}', 'Show')->where('id', '[0-9a-fA-F]{24}');
-                Route::post('/', 'Create');
-                Route::put('/{id}', 'Update');
-                Route::delete('/{id}', 'Delete');
+                Route::get('/', 'index');
+                Route::get('/{id}', 'show')->where('id', '[0-9a-fA-F]{24}');
+                Route::post('/', 'store');
+                Route::put('/{id}', 'update')->where('id', '[0-9a-fA-F]{24}');
+                Route::delete('/{id}', 'destroy')->where('id', '[0-9a-fA-F]{24}');
             });
 
         Route::prefix('/alert-rule')

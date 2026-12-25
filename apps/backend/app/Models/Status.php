@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use MongoDB\Laravel\Relations\BelongsTo;
+
 class Status extends BaseModel
 {
     public $timestamps = true;
@@ -11,4 +13,9 @@ class Status extends BaseModel
     public const ALERT_RULE = 'ALERT_RULE';
 
     public const ALERT_CONTENT = 'ALERT_CONTENT';
+
+    public function statusPage(): BelongsTo
+    {
+        return $this->belongsTo(StatusPage::class, 'statusPageId', '_id');
+    }
 }

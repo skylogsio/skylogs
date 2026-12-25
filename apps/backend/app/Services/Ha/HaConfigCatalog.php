@@ -20,6 +20,7 @@ use App\Models\Profile\ProfileService;
 use App\Models\SilentRule;
 use App\Models\SkylogsInstance;
 use App\Models\Status;
+use App\Models\StatusPage;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -80,6 +81,7 @@ final class HaConfigCatalog
             'alertRules' => ['model' => AlertRule::class, 'excluded' => self::RAFT_OWNED_ALERT_RULE_FIELDS],
             'silentRules' => ['model' => SilentRule::class, 'excluded' => []],
             'statuses' => ['model' => Status::class, 'excluded' => []],
+            'statusPages' => ['model' => StatusPage::class, 'excluded' => []],
             'skylogsInstances' => ['model' => SkylogsInstance::class, 'excluded' => []],
             'profileAssets' => ['model' => ProfileAsset::class, 'excluded' => []],
             'profileEnvironments' => ['model' => ProfileEnvironment::class, 'excluded' => []],

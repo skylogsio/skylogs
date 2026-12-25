@@ -1,22 +1,92 @@
-GET {{domain}}/status/
-Content-Type: application/json
+GET {{domain}}/status-page
 Accept: application/json
 Authorization: Bearer {{authToken}}
-
 
 ###
-GET {{domain}}/status/67ab9d887ad723b5b807db12
+POST {{domain}}/status-page
 Content-Type: application/json
 Accept: application/json
 Authorization: Bearer {{authToken}}
 
+{
+    "name": "My page",
+    "isGlobal": false
+}
+
+###
+GET {{domain}}/status-page/default
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+PUT {{domain}}/status-page/default
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+{
+    "statusPageId": "67ab9d887ad723b5b807db12"
+}
+
+###
+GET {{domain}}/status-page/global
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+GET {{domain}}/status-page/67ab9d887ad723b5b807db12
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+PUT {{domain}}/status-page/67ab9d887ad723b5b807db12
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+{
+    "name": "My page",
+    "isGlobal": true
+}
+
+###
+POST {{domain}}/status-page/67ab9d887ad723b5b807db12/add
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+DELETE {{domain}}/status-page/67ab9d887ad723b5b807db12/add
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+PUT {{domain}}/status-page/67ab9d887ad723b5b807db12/layout
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+{
+    "cardIds": ["67ab9d887ad723b5b807db13", "67ab9d887ad723b5b807db14"]
+}
+
+###
+DELETE {{domain}}/status-page/67ab9d887ad723b5b807db12
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+GET {{domain}}/status/
+Accept: application/json
+Authorization: Bearer {{authToken}}
+
+###
+GET {{domain}}/status/67ab9d887ad723b5b807db13
+Accept: application/json
+Authorization: Bearer {{authToken}}
 
 ###
 GET {{domain}}/status/all
-Content-Type: application/json
 Accept: application/json
-Authorization: Bearer {{authToken}}
-
 
 ###
 POST {{domain}}/status/
@@ -25,27 +95,23 @@ Accept: application/json
 Authorization: Bearer {{authToken}}
 
 {
+    "statusPageId": "67ab9d887ad723b5b807db12",
     "name": "Test",
-    "tags" : ["a","b"]
+    "tags": ["a", "b"]
 }
 
 ###
-PUT {{domain}}/status/67ab9d887ad723b5b807db12
+PUT {{domain}}/status/67ab9d887ad723b5b807db13
 Content-Type: application/json
 Accept: application/json
 Authorization: Bearer {{authToken}}
 
 {
     "name": "Test",
-    "tags" : ["a","b"]
+    "tags": ["a", "b"]
 }
 
-
 ###
-DELETE {{domain}}/status/67ab9d887ad723b5b807db12
-Content-Type: application/json
+DELETE {{domain}}/status/67ab9d887ad723b5b807db13
 Accept: application/json
 Authorization: Bearer {{authToken}}
-
-
-

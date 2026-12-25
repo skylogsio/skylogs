@@ -147,6 +147,14 @@
                         "schema": {
                             "$ref": "#/components/schemas/AlertRuleState"
                         }
+                    },
+                    {
+                        "name": "acknowledged",
+                        "in": "query",
+                        "description": "When `true`, only return alert rules whose `acknowledgedBy` is set",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -765,7 +773,8 @@
                 "tags": [
                     "AlertRule"
                 ],
-                "summary": "Manually resolve alert",
+                "summary": "Manually resolve API alert",
+                "description": "Resolves all firing instances for an API alert rule. Other alert rule types are not supported and return 422.",
                 "operationId": "resolveAlertRule",
                 "parameters": [
                     {
@@ -791,6 +800,9 @@
                     },
                     "403": {
                         "description": "Forbidden"
+                    },
+                    "422": {
+                        "description": "Manual resolve is only supported for API alert rules"
                     }
                 },
                 "security": [
@@ -3482,6 +3494,50 @@
                 ]
             }
         },
+        "/api/v1/config/call/priorities": {
+            "put": {
+                "tags": [
+                    "ConfigCall"
+                ],
+                "summary": "Set the call failover order",
+                "description": "Ids are tried in order. Configs left out of the list are removed from the chain. Priority 1 stays the default and priority 2 stays the backup.",
+                "operationId": "setConfigCallPriorities",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ids"
+                                ],
+                                "properties": {
+                                    "ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Reordered"
+                    },
+                    "422": {
+                        "description": "Validation error"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/config/call/providers": {
             "get": {
                 "tags": [
@@ -4070,6 +4126,50 @@
                 ]
             }
         },
+        "/api/v1/config/sms/priorities": {
+            "put": {
+                "tags": [
+                    "ConfigSms"
+                ],
+                "summary": "Set the SMS failover order",
+                "description": "Ids are tried in order. Configs left out of the list are removed from the chain. Priority 1 stays the default and priority 2 stays the backup.",
+                "operationId": "setConfigSmsPriorities",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ids"
+                                ],
+                                "properties": {
+                                    "ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Reordered"
+                    },
+                    "422": {
+                        "description": "Validation error"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/config/sms/providers": {
             "get": {
                 "tags": [
@@ -4320,6 +4420,50 @@
                                 }
                             }
                         }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/config/telegram/priorities": {
+            "put": {
+                "tags": [
+                    "ConfigTelegram"
+                ],
+                "summary": "Set the Telegram transport failover order",
+                "description": "Ids are tried in order. A direct config sends without a proxy. Configs left out of the list are removed from the chain. Priority 1 stays active.",
+                "operationId": "setConfigTelegramPriorities",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "ids"
+                                ],
+                                "properties": {
+                                    "ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Reordered"
+                    },
+                    "422": {
+                        "description": "Validation error"
                     }
                 },
                 "security": [
@@ -8663,7 +8807,8 @@
                 "tags": [
                     "SkylogsInstance"
                 ],
-                "summary": "Check if instance is connected",
+                "summary": "Check instance connection and Raft cluster status",
+                "description": "Returns `isConnected` from a request to the instance URL. When that succeeds, `enabled` and `cluster` are copied from the instance `GET /api/v1/ha/cluster/status` (peers, known leader, local state). When the instance is unreachable, or that status call fails, `enabled` and `cluster` are null.",
                 "operationId": "getSkylogsInstanceConnectionStatus",
                 "parameters": [
                     {
@@ -8678,13 +8823,26 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Connection status",
+                        "description": "Connection status and, when the instance is reachable, its Raft cluster status",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "properties": {
                                         "isConnected": {
                                             "type": "boolean"
+                                        },
+                                        "enabled": {
+                                            "type": "boolean",
+                                            "nullable": true
+                                        },
+                                        "cluster": {
+                                            "oneOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/HaClusterStatus"
+                                                }
+                                            ],
+                                            "nullable": true,
+                                            "description": "Raft cluster status from the instance. Null when high availability is disabled or the status call failed."
                                         }
                                     },
                                     "type": "object"
@@ -8829,24 +8987,25 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "List all status pages (public)",
-                "description": "No JWT required. Used by public status dashboards.",
+                "summary": "List admin default status page cards",
+                "description": "No JWT required. Returns the cards on the admin default page as a JSON array. canEdit and canDelete are false.",
                 "operationId": "getPublicStatusList",
                 "responses": {
                     "200": {
-                        "description": "All status records",
+                        "description": "Admin default status page cards",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/components/schemas/StatusPage"
+                                        "$ref": "#/components/schemas/StatusCard"
                                     }
                                 }
                             }
                         }
                     }
-                }
+                },
+                "security": []
             }
         },
         "/api/v1/status": {
@@ -8854,8 +9013,9 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "List status pages (paginated)",
-                "operationId": "getStatusPages",
+                "summary": "List status cards (paginated)",
+                "description": "Members see cards on available pages. Owner and manager see every card. Filter by statusPageId only when the caller can view that page.",
+                "operationId": "getStatusCards",
                 "parameters": [
                     {
                         "name": "page",
@@ -8870,7 +9030,8 @@
                         "in": "query",
                         "schema": {
                             "type": "integer",
-                            "default": 25
+                            "default": 25,
+                            "maximum": 100
                         }
                     },
                     {
@@ -8879,18 +9040,35 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "statusPageId",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "Paginated status pages",
+                        "description": "Paginated status cards",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/PaginatedStatusPages"
+                                    "$ref": "#/components/schemas/PaginatedStatusCards"
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation error"
                     }
                 },
                 "security": [
@@ -8903,28 +9081,40 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "Create status page",
-                "operationId": "createStatusPage",
+                "summary": "Create status card",
+                "description": "Requires edit access on the target page. Card name must be unique on that page.",
+                "operationId": "createStatusCard",
                 "requestBody": {
                     "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/StatusPageInput"
+                                "$ref": "#/components/schemas/StatusCardInput"
                             }
                         }
                     }
                 },
                 "responses": {
-                    "200": {
+                    "201": {
                         "description": "Created",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/StatusResponse"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusCard"
+                                        }
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
                     },
                     "422": {
                         "description": "Validation error"
@@ -8942,8 +9132,8 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "Get status page by id",
-                "operationId": "getStatusPage",
+                "summary": "Get status card by id",
+                "operationId": "getStatusCard",
                 "parameters": [
                     {
                         "name": "id",
@@ -8957,14 +9147,22 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Status page",
+                        "description": "Status card",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/StatusPage"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusCard"
+                                        }
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden"
                     },
                     "404": {
                         "description": "Not Found"
@@ -8980,8 +9178,9 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "Update status page",
-                "operationId": "updateStatusPage",
+                "summary": "Update status card",
+                "description": "Updates name and tags. The card stays on its current page.",
+                "operationId": "updateStatusCard",
                 "parameters": [
                     {
                         "name": "id",
@@ -8998,7 +9197,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/StatusPageInput"
+                                "$ref": "#/components/schemas/StatusCardUpdateInput"
                             }
                         }
                     }
@@ -9009,10 +9208,24 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/StatusResponse"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusCard"
+                                        }
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation error"
                     }
                 },
                 "security": [
@@ -9025,8 +9238,8 @@
                 "tags": [
                     "Status"
                 ],
-                "summary": "Delete status page",
-                "operationId": "deleteStatusPage",
+                "summary": "Delete status card",
+                "operationId": "deleteStatusCard",
                 "parameters": [
                     {
                         "name": "id",
@@ -9048,6 +9261,525 @@
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page": {
+            "get": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "List available status pages",
+                "description": "Returns the admin default page, the caller pages, and added isGlobal pages. Each page includes criticalCount. cards is omitted; use GET /api/v1/status-page/{id} for cards.",
+                "operationId": "getAvailableStatusPages",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Available status pages",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/StatusPageDocument"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Create a status page",
+                "description": "Creates a page owned by the caller. isGlobal true makes it appear in other users GET /api/v1/status-page/global list.",
+                "operationId": "createStatusPageDocument",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StatusPageDocumentInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created. cards is omitted.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation error"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page/default": {
+            "get": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Get the caller default status page",
+                "description": "Returns the default page with cards and cardIds ordered by the caller layout. Falls back to the admin default page.",
+                "operationId": "getDefaultStatusPage",
+                "responses": {
+                    "200": {
+                        "description": "Default status page",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Set the caller default status page",
+                "description": "Personal default. The page must already be available to the caller. Does not change other users defaults.",
+                "operationId": "updateDefaultStatusPage",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "statusPageId"
+                                ],
+                                "properties": {
+                                    "statusPageId": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-fA-F]{24}$"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Updated default, with cards ordered by the caller layout",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation error"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page/global": {
+            "get": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "List isGlobal status pages created by other users",
+                "description": "Excludes the admin default page and the caller own pages. cards is omitted.",
+                "operationId": "getGlobalStatusPages",
+                "responses": {
+                    "200": {
+                        "description": "Shareable status pages",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/StatusPageDocument"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page/{id}": {
+            "get": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Get a status page by id",
+                "description": "Returns the page with cards and cardIds ordered by the caller layout. Members can view the admin default page, their own pages, and added isGlobal pages. Owner and manager can view every page.",
+                "operationId": "getStatusPageDocument",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Status page",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Update a status page",
+                "description": "Owner, manager, or the page owner may update name and isGlobal. The admin default page stays isGlobal true. Setting isGlobal false removes the page from other users added lists.",
+                "operationId": "updateStatusPageDocument",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StatusPageDocumentUpdateInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Updated. cards is omitted.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation error"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Delete a status page",
+                "description": "Deletes the page and its cards. The admin default page cannot be deleted.",
+                "operationId": "deleteStatusPageDocument",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deleted",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StatusResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page/{id}/add": {
+            "post": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Add another user isGlobal status page",
+                "description": "Adds the page to the caller available list for viewing. Ownership and edit rights stay with the original owner. The admin default page and the caller own pages cannot be added.",
+                "operationId": "addStatusPage",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Added. cards is omitted.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Remove an added status page",
+                "description": "Removes the page from the caller available list. If it was the caller default, the default falls back to the admin page.",
+                "operationId": "removeAddedStatusPage",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Removed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StatusResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/status-page/{id}/layout": {
+            "put": {
+                "tags": [
+                    "Status"
+                ],
+                "summary": "Save the caller card layout for a status page",
+                "description": "Personal card order. cardIds must include every card currently on the page, with no extras or duplicates. Other users layouts are unchanged.",
+                "operationId": "updateStatusPageLayout",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StatusPageLayoutInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Layout saved, with cards in the new order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/StatusPageDocument"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation error"
                     }
                 },
                 "security": [
@@ -10034,7 +10766,7 @@
             },
             "AlertRuleBehaviorRuleTemplate": {
                 "title": "Template behavior rule",
-                "description": "Uses a custom template string for messages sent to the listed endpoints.\n\n**Prometheus, Grafana, and PMM** support type-aware placeholders:\n\n| Placeholder | Description |\n|-------------|-------------|\n| `{{name}}` | Alert rule name |\n| `{{state}}` / `{{state_line}}` | Rule state value / formatted state line |\n| `{{fireCount}}` | Number of firing alerts |\n| `{{date}}` | Jalali date line (`date:` or `Date:` prefix included) |\n| `{{dataSourceName}}` | Data source name |\n| `{{label.KEY}}` | Label from first firing alert |\n| `{{annotation.KEY}}` | Annotation from first firing alert |\n| `{{severity_line}}` | Severity line with emoji |\n| `{{labels:alertname,pod}}` | Label block (include only listed keys) |\n| `{{labels:* exclude=job}}` | All labels except listed keys |\n| `{{annotations:summary,description}}` | Annotation block (include) |\n| `{{alert_items labels=\"pod\" annotations=\"summary\"}}` | Per-alert section |\n| `{{alert_items labels=\"*\" exclude_labels=\"job\"}}` | Per-alert section with exclusions |\n\n**Default Prometheus template:**\n```\n{{name}}\n\n{{state_line}}\n{{alert_items labels=\"*\" annotations=\"*\"}}\n{{date}}\n```\n\n**Default Grafana / PMM template:**\n```\n{{name}}\n\n{{state_line}}\nData Source: {{dataSourceName}}\n\n{{alert_items labels=\"*\" annotations=\"*\"}}\n{{date}}\n```\n\n**API and Notification** support instance-based placeholders:\n\n| Placeholder | Description |\n|-------------|-------------|\n| `{{name}}` | Alert rule name |\n| `{{state}}` / `{{state_line}}` | Instance state value (`critical`, `resolved`, `notification`) / formatted state line |\n| `{{instance}}` / `{{instance_line}}` | Instance value / `Instance: ...` line (omitted when empty) |\n| `{{description}}` / `{{description_line}}` | Description value / `Description: ...` line (omitted when empty) |\n| `{{summary}}` / `{{summary_line}}` | Summary value / `Summary: ...` line (omitted when empty) |\n| `{{job}}` | Optional job field from the API payload |\n| `{{date}}` | Jalali datetime line (`Date: Y/m/d H:i:s`) |\n| `{{fireCount}}` | Number of firing instances |\n| `{{alert.instance}}` | Alias for `{{instance}}` |\n\n**Default API / Notification template:**\n```\n{{name}}\n{{state_line}}\n{{instance_line}}{{description_line}}{{date}}\n```\n\nOther alert types fall back to generic `{{name}}`, `{{state}}`, and dotted `{{alert.*}}` paths.",
+                "description": "Uses a custom template string for messages sent to the listed endpoints.\n\n**Prometheus, Grafana, and PMM** support type-aware placeholders:\n\n| Placeholder | Description |\n|-------------|-------------|\n| `{{name}}` | Alert rule name |\n| `{{state}}` / `{{state_line}}` | Rule state value / formatted state line |\n| `{{fireCount}}` | Number of firing alerts |\n| `{{date}}` | Jalali date line (`date:` or `Date:` prefix included) |\n| `{{dataSourceName}}` | Data source name |\n| `{{label.KEY}}` | Label from first firing alert |\n| `{{annotation.KEY}}` | Annotation from first firing alert |\n| `{{severity_line}}` | Severity line with emoji |\n| `{{labels:alertname,pod}}` | Label block (include only listed keys) |\n| `{{labels:* exclude=job}}` | All labels except listed keys |\n| `{{annotations:summary,description}}` | Annotation block (include) |\n| `{{alert_items labels=\"pod\" annotations=\"summary\"}}` | Per-alert section |\n| `{{alert_items labels=\"*\" exclude_labels=\"job\"}}` | Per-alert section with exclusions |\n| `{{alert_items labels=\"*\" annotations=\"*\" changed_only=\"true\"}}` | Per-alert section for newly fired/resolved alerts only (Prometheus) |\n| `{{other_firing_count}}` | Count of still-firing alerts that did not change (Prometheus) |\n| `{{other_firing_line}}` | Footer line for other still-firing alerts, omitted when zero (Prometheus) |\n\n**Default Prometheus template** (changed alerts only):\n```\n{{name}}\n\n{{state_line}}\n{{alert_items labels=\"*\" annotations=\"*\" changed_only=\"true\"}}\n{{other_firing_line}}\n{{date}}\n```\n\n**Full Prometheus template** (all alerts; paste into a template behavior rule to restore the previous default):\n```\n{{name}}\n\n{{state_line}}\n{{alert_items labels=\"*\" annotations=\"*\"}}\n{{date}}\n```\n\n**Default Grafana / PMM template:**\n```\n{{name}}\n\n{{state_line}}\nData Source: {{dataSourceName}}\n\n{{alert_items labels=\"*\" annotations=\"*\"}}\n{{date}}\n```\n\n**API and Notification** support instance-based placeholders:\n\n| Placeholder | Description |\n|-------------|-------------|\n| `{{name}}` | Alert rule name |\n| `{{state}}` / `{{state_line}}` | Instance state value (`critical`, `resolved`, `notification`) / formatted state line |\n| `{{instance}}` / `{{instance_line}}` | Instance value / `Instance: ...` line (omitted when empty) |\n| `{{description}}` / `{{description_line}}` | Description value / `Description: ...` line (omitted when empty) |\n| `{{summary}}` / `{{summary_line}}` | Summary value / `Summary: ...` line (omitted when empty) |\n| `{{job}}` | Optional job field from the API payload |\n| `{{date}}` | Jalali datetime line (`Date: Y/m/d H:i:s`) |\n| `{{fireCount}}` | Number of firing instances |\n| `{{alert.instance}}` | Alias for `{{instance}}` |\n\n**Default API / Notification template:**\n```\n{{name}}\n{{state_line}}\n{{instance_line}}{{description_line}}{{date}}\n```\n\nOther alert types fall back to generic `{{name}}`, `{{state}}`, and dotted `{{alert.*}}` paths.",
                 "required": [
                     "id",
                     "name",
@@ -12109,8 +12841,7 @@
                 "required": [
                     "name",
                     "provider",
-                    "apiToken",
-                    "senderNumber"
+                    "apiToken"
                 ],
                 "properties": {
                     "name": {
@@ -12127,6 +12858,11 @@
                     "apiToken": {
                         "type": "string",
                         "example": "your-api-token-here"
+                    },
+                    "priority": {
+                        "description": "Send order. 1 is tried first. Null keeps the config out of the chain.",
+                        "type": "integer",
+                        "nullable": true
                     }
                 },
                 "type": "object"
@@ -12206,6 +12942,11 @@
                     "senderNumber": {
                         "type": "string",
                         "example": "10008000800"
+                    },
+                    "priority": {
+                        "description": "Send order. 1 is tried first. Null keeps the config out of the chain.",
+                        "type": "integer",
+                        "nullable": true
                     }
                 },
                 "type": "object"
@@ -12221,15 +12962,18 @@
                     "type": {
                         "type": "string",
                         "enum": [
+                            "direct",
                             "http",
                             "socks5"
                         ]
                     },
                     "host": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "port": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "username": {
                         "type": "string"
@@ -12238,7 +12982,12 @@
                         "type": "string"
                     },
                     "active": {
+                        "description": "True for priority 1.",
                         "type": "boolean"
+                    },
+                    "priority": {
+                        "type": "integer",
+                        "nullable": true
                     }
                 },
                 "type": "object"
@@ -12246,9 +12995,7 @@
             "ConfigTelegramInput": {
                 "required": [
                     "name",
-                    "type",
-                    "host",
-                    "port"
+                    "type"
                 ],
                 "properties": {
                     "name": {
@@ -12257,6 +13004,7 @@
                     "type": {
                         "type": "string",
                         "enum": [
+                            "direct",
                             "http",
                             "socks5"
                         ]
@@ -14721,9 +15469,9 @@
                 },
                 "type": "object"
             },
-            "StatusPage": {
+            "StatusCard": {
                 "properties": {
-                    "_id": {
+                    "id": {
                         "type": "string"
                     },
                     "name": {
@@ -14735,38 +15483,97 @@
                             "type": "string"
                         }
                     },
+                    "statusPageId": {
+                        "type": "string"
+                    },
+                    "ownerId": {
+                        "type": "string",
+                        "nullable": true
+                    },
                     "criticalCount": {
+                        "description": "Number of matching alerts currently critical",
                         "type": "integer"
                     },
                     "warningCount": {
+                        "description": "Number of matching alerts currently warning",
                         "type": "integer"
                     },
-                    "status": {
+                    "state": {
                         "$ref": "#/components/schemas/AlertRuleState"
+                    },
+                    "alertsTags": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "canEdit": {
+                        "type": "boolean"
+                    },
+                    "canDelete": {
+                        "type": "boolean"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
                     }
                 },
                 "type": "object"
             },
-            "StatusPageInput": {
+            "StatusCardInput": {
+                "required": [
+                    "statusPageId",
+                    "name",
+                    "tags"
+                ],
+                "properties": {
+                    "statusPageId": {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F]{24}$"
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "tags": {
+                        "description": "Non-empty array of tag names to aggregate alerts",
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "maxLength": 120
+                        },
+                        "minItems": 1
+                    }
+                },
+                "type": "object"
+            },
+            "StatusCardUpdateInput": {
                 "required": [
                     "name",
                     "tags"
                 ],
                 "properties": {
                     "name": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 255
                     },
                     "tags": {
                         "description": "Non-empty array of tag names to aggregate alerts",
                         "type": "array",
                         "items": {
-                            "type": "string"
-                        }
+                            "type": "string",
+                            "maxLength": 120
+                        },
+                        "minItems": 1
                     }
                 },
                 "type": "object"
             },
-            "PaginatedStatusPages": {
+            "PaginatedStatusCards": {
                 "properties": {
                     "current_page": {
                         "type": "integer"
@@ -14774,11 +15581,111 @@
                     "data": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/components/schemas/StatusPage"
+                            "$ref": "#/components/schemas/StatusCard"
                         }
                     },
                     "total": {
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "StatusPageDocument": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "isGlobal": {
+                        "type": "boolean"
+                    },
+                    "ownerId": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "cardIds": {
+                        "description": "On get, default, and layout responses this follows the caller layout. On list, create, update, and add it is the stored page order.",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "criticalCount": {
+                        "description": "Number of cards on this page whose state is critical",
+                        "type": "integer"
+                    },
+                    "cards": {
+                        "description": "Present on GET by id, GET default, PUT default, and PUT layout. Omitted on list, create, update, and add.",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/StatusCard"
+                        }
+                    },
+                    "isDefault": {
+                        "type": "boolean"
+                    },
+                    "isAdded": {
+                        "type": "boolean"
+                    },
+                    "canEdit": {
+                        "type": "boolean"
+                    },
+                    "canDelete": {
+                        "type": "boolean"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "type": "object"
+            },
+            "StatusPageDocumentInput": {
+                "required": [
+                    "name",
+                    "isGlobal"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "isGlobal": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "StatusPageDocumentUpdateInput": {
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "isGlobal": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "StatusPageLayoutInput": {
+                "required": [
+                    "cardIds"
+                ],
+                "properties": {
+                    "cardIds": {
+                        "description": "Every card id currently on the page, in the desired order",
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "pattern": "^[0-9a-fA-F]{24}$"
+                        }
                     }
                 },
                 "type": "object"
@@ -14981,7 +15888,7 @@
         },
         {
             "name": "ConfigTelegram",
-            "description": "Telegram bot proxy configuration (HTTP/SOCKS5). Owner role only. Only one config can be active at a time."
+            "description": "Telegram transports. direct calls api.telegram.org. http and socks5 are proxies. Owner role only. The priorities endpoint sets the failover order; priority 1 stays the active config."
         },
         {
             "name": "Data Sources",
@@ -15033,7 +15940,7 @@
         },
         {
             "name": "Status",
-            "description": "Status pages grouped by tags with aggregated alert counts. Requires owner or manager for CRUD."
+            "description": "Status pages contain cards. Each card aggregates alerts by tags. isGlobal marks a page as shareable. The admin default page has ownerId null and isGlobal true."
         },
         {
             "name": "Teams",

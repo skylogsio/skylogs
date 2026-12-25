@@ -34,7 +34,7 @@ describe('HaConfigCatalog membership', function () {
 
     it('carries the collections a follower needs to serve traffic after a failover', function (string $alias) {
         expect(HaConfigCatalog::definition($alias))->not->toBeNull();
-    })->with(['users', 'roles', 'permissions', 'teams', 'endpoints', 'dataSources', 'alertRules', 'skylogsInstances', 'incidents', 'onCallPlans']);
+    })->with(['users', 'roles', 'permissions', 'teams', 'endpoints', 'dataSources', 'alertRules', 'skylogsInstances', 'incidents', 'onCallPlans', 'statuses', 'statusPages']);
 
     it('does not snapshot the retired services collection', function () {
         expect(HaConfigCatalog::definition('services'))->toBeNull();
